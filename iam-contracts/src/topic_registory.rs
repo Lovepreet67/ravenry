@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use crate::{
     keys::ACTIVE_TOPIC_STREAMS,
-    streams::{topic_events, topic_events_dlq},
+    streams::{topic_events, topic_events_dlq, topic_events_error},
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -24,6 +24,9 @@ impl TopicStream {
     }
     pub fn topic_dlq(&self) -> String {
         topic_events_dlq(self.tenant_id, self.topic_id)
+    }
+    pub fn topic_error(&self) -> String {
+        topic_events_error(self.tenant_id, self.topic_id)
     }
 }
 

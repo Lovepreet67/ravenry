@@ -4,30 +4,32 @@ mod source;
 
 use std::sync::Arc;
 
+use iam_contracts::topic_registory::TopicRegistry;
+
 use crate::core::inbox::NewInboxMessage;
 use crate::core::{Pipeline, Projector, StreamSource};
 
-pub struct DeliveriesPipeline {
+pub struct EventErrorPipeline {
     source: Arc<dyn StreamSource>,
     projector: Arc<dyn Projector>,
 }
 
-impl DeliveriesPipeline {
-    pub fn new() -> Self {
+impl EventErrorPipeline {
+    pub fn new(registry: Arc<dyn TopicRegistry>) -> Self {
         Self {
-            source: Arc::new(source::source()),
-            projector: Arc::new(projector::DeliveriesProjector),
+            source: Arc::new(source::EventErrorSource::new(registry)),
+            projector: Arc::new(projector::EventErrorsProjector),
         }
     }
 }
 
-impl Pipeline for DeliveriesPipeline {
+impl Pipeline for EventErrorPipeline {
     fn name(&self) -> &'static str {
         model::SOURCE
     }
 
     fn consumer_group(&self) -> String {
-        "persistence-deliveries".into()
+        "munnin-persistence-group".into()
     }
 
     fn source(&self) -> Arc<dyn StreamSource> {

@@ -1,15 +1,16 @@
 use std::{collections::HashMap, time::Duration};
 
 use anyhow::{bail, Context};
-use iam_contracts::keys;
+use iam_contracts::{
+    destination::{DestinationProjection, ResolvedDestination},
+    keys,
+};
 use redis::{
     aio::{ConnectionManager, ConnectionManagerConfig},
     AsyncCommands,
 };
 use streamforge::QueueError;
 use uuid::Uuid;
-
-use crate::model::{DestinationProjection, ResolvedDestination};
 
 #[derive(Clone)]
 pub struct ProjectionStore {

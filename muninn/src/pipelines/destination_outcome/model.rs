@@ -1,7 +1,7 @@
-use iam_contracts::delivery_outcome::DeliveryOutcome; // ADJUST: real import path
+use iam_contracts::destination_delivery::DeliveryOutcome;
 use serde_json::Value;
 
-pub const SOURCE: &str = "deliveries";
+pub const SOURCE: &str = "delivery-outcomes";
 pub const MESSAGE_TYPE: &str = "delivery_outcome";
 pub const SUPPORTED_VERSIONS: &[u16] = &[1];
 
@@ -53,6 +53,7 @@ mod tests {
             tenant_id: Uuid::new_v4(),
             topic_id: Uuid::new_v4(),
             destination_id: Uuid::new_v4(),
+            raw_response: None,
             success,
             will_retry,
             status_code: Some(500),

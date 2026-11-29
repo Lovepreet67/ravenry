@@ -8,6 +8,10 @@ pub fn topic_events(tenant_id: Uuid, topic_id: Uuid) -> String {
     return format!("v1:tenant:{tenant_id}:topic:{topic_id}:events");
 }
 
+pub fn topic_events_error(tenant_id: Uuid, topic_id: Uuid) -> String {
+    return format!("v1:tenant:{tenant_id}:topic:{topic_id}:error");
+}
+
 /// Logical event stream for a tenant and topic DLQ.
 pub fn topic_events_dlq(tenant_id: Uuid, topic_id: Uuid) -> String {
     return format!("v1:tenant:{tenant_id}:topic:{topic_id}:dlq");

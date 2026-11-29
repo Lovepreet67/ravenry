@@ -7,13 +7,13 @@ use std::{
 
 use super::runner::{WorkerChannels, WorkerCommand, WorkerRunner, WorkerTask};
 use crate::{
-    application::delivery::{model::DeliveryRequest, service::DeliveryService},
+    application::delivery::{ service::DeliveryService},
     config::worker::StreamWorkerConfig,
     platform::{projection_store::ProjectionStore, redis::DeliveryStore},
 };
 use async_trait::async_trait;
 use iam_contracts::{
-    destination_delivery::EventDestinationError, events::PublishedEventDlq, streams,
+    destination_delivery::DeliveryRequest, events::{EventError, PublishedEventDlq}, streams,
 };
 use metrics::gauge;
 use mimir::names::METRIC_ACTIVE_WORKERS;
@@ -223,8 +223,8 @@ impl WorkerTask for StreamWorker {
                 destinations.iter().cloned().map(|d| (d.id, d)).collect();
             let mut destination_id_to_deliveries: HashMap<Uuid, Vec<Message>> = HashMap::default();
             let mut invalid_events = Vec::new();
-            let mut destination_id_to_invalid_deliveries: HashMap<Uuid, Vec<Message>> =
-                HashMap::default();
+            let mut event_errors: Vec<EventError> =
+                Vec::new();
 
             // NOTE: no cancellation check in this loop on purpose. It is pure CPU
             // (no awaits), and breaking out early would leave the tail of the batch
@@ -283,6 +283,7 @@ impl WorkerTask for StreamWorker {
 
                 for ed in event_destinations.as_ref() {
                     let request = DeliveryRequest {
+                        schema_version:1,
                         delivery_id: DeliveryService::delivery_id(event.event_id, ed.id),
                         event_id: event.event_id,
                         tenant_id: event.tenant_id,
@@ -295,20 +296,10 @@ impl WorkerTask for StreamWorker {
                     let delivery_req_serialized = match serde_json::to_vec(&request) {
                         Ok(v) => v,
                         Err(e) => {
-                            let event_destination_error = EventDestinationError {
-                                event_id: event.event_id,
-                                tenant_id: event.tenant_id,
-                                topic_id: event.topic_id,
-                                destination_id: ed.id,
-                                error: e.to_string(),
-                            };
-                            let message = Message::new(
-                                serde_json::to_vec(&event_destination_error).expect("Can't fail"),
+                            let event_error = EventError::new(event.event_id, event.tenant_id, event.topic_id, 
+                              format!("Error while serializing delivery request for {}, error:{} ",ed.config.name, e.to_string()),
                             );
-                            destination_id_to_invalid_deliveries
-                                .entry(ed.id)
-                                .or_default()
-                                .push(message);
+                            event_errors.push(event_error);
                             continue;
                         }
                     };
@@ -363,14 +354,16 @@ impl WorkerTask for StreamWorker {
                 });
             }
 
-            for (destination_id, dest_deliveries) in destination_id_to_invalid_deliveries {
+            if !event_errors.is_empty(){
+                let messages : Vec<_> = event_errors.into_iter().map(|event_error|{
+                    Message::new(serde_json::to_vec( &event_error).expect("can't fail"))
+                }).collect();
+                let queue_key = streams::topic_events_error(assignment.tenant_id, assignment.topic_id);
                 let queue = queue.clone();
-                let tenant_id = assignment.tenant_id;
                 join_set.spawn(async move {
-                    let queue_key = streams::destination_dlq(tenant_id, destination_id);
                     queue
                         .publish_batch(
-                            dest_deliveries
+                            messages
                                 .into_iter()
                                 .map(|message| (queue_key.as_str(), message))
                                 .collect(),

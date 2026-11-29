@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use anyhow::Context;
-use iam_contracts::keys::ACTIVE_DESTINATION_STREAMS;
+use iam_contracts::{destination_delivery::DeliveryRequest, keys::ACTIVE_DESTINATION_STREAMS};
 use redis::{
     aio::{ConnectionManager, ConnectionManagerConfig},
     AsyncCommands, Pipeline, Script,
@@ -9,8 +9,6 @@ use redis::{
 use streamforge::QueueError;
 use tracing::instrument;
 use uuid::Uuid;
-
-use crate::application::delivery::model::DeliveryRequest;
 
 const SET_TO_QUEUE: &str = include_str!("scripts/set_to_queue.lua");
 

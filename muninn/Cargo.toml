@@ -31,3 +31,4 @@ metrics-exporter-prometheus = "0.18.3"
 axum = "0.8.9"
 mimir = { path = "../mimir" }
 metrics = "0.24.6"
+anyhow = "1.0.105"

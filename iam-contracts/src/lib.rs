@@ -1,5 +1,7 @@
 pub mod auth;
-pub mod delivery_outcome;
+pub mod destination;
+pub mod destination_delivery;
+pub mod destination_registory;
 pub mod events;
 pub mod keys;
 pub mod streams;

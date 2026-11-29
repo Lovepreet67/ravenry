@@ -1,6 +1,5 @@
 pub mod application;
 pub mod config;
-pub mod model;
 pub mod platform;
 
 use std::{env, sync::Arc};

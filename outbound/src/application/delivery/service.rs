@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
-use iam_contracts::destination_delivery::DeliveryOutcome;
+use iam_contracts::destination_delivery::{DeliveryOutcome, DeliveryRequest};
 use tracing::instrument;
 use uuid::Uuid;
 
 use crate::application::delivery::{
     http_publisher::HttpPublisher,
-    model::DeliveryRequest,
     retry::{RetryDecision, RetryPolicy},
 };
 

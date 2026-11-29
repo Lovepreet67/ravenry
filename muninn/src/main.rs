@@ -44,6 +44,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let registry = Arc::new(
         iam_contracts::topic_registory::RedisTopicRegistry::connect(&cfg.redis.url).await?,
     );
+    let destination_registory = Arc::new(
+        iam_contracts::destination_registory::RedisDestinationRegistry::connect(&cfg.redis.url)
+            .await?,
+    );
 
     let state = AppState {
         pool: pool.clone(),
@@ -54,7 +58,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let consumer_name = consumer_name("munnin"); //&cfg.queue.consumer_prefix);
     info!(%consumer_name, "muninn starting");
 
-    let pipelines = pipelines::all(registry);
+    let pipelines = pipelines::all(registry, destination_registory);
     let names: Vec<&'static str> = pipelines.iter().map(|p| p.name()).collect();
 
     let reconcile = Duration::from_secs(cfg.queue_reconcile_interval_secs);

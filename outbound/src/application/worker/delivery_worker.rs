@@ -5,7 +5,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use iam_contracts::{keys, streams};
+use iam_contracts::{destination_delivery::DeliveryRequest, keys, streams};
 use metrics::gauge;
 use mimir::names::METRIC_ACTIVE_WORKERS;
 use streamforge::{traits::Queue, Message};
@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::{
     application::{
-        delivery::{model::DeliveryRequest, service::DeliveryService},
+        delivery::service::DeliveryService,
         worker::runner::{WorkerChannels, WorkerCommand, WorkerRunner, WorkerTask},
     },
     config::worker::DeliveryWorkerConfig,

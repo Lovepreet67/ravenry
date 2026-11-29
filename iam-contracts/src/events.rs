@@ -59,12 +59,42 @@ impl PublishedEvent {
 pub struct PublishedEventDlq {
     pub schema_version: u16,
     pub event_id: Uuid,
+    pub raw_payload: Option<String>,
     pub tenant_id: Uuid,
     pub topic_id: Uuid,
     pub error: String,
 }
 
 impl PublishedEventDlq {
+    pub fn new(
+        event_id: Uuid,
+        raw_payload: Option<String>,
+        tenant_id: Uuid,
+        topic_id: Uuid,
+        error: String,
+    ) -> Self {
+        Self {
+            schema_version: 1,
+            event_id,
+            raw_payload,
+            tenant_id,
+            topic_id,
+            error,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+// This struct is used to specify that there is some error associated with this event genric type
+pub struct EventError {
+    pub schema_version: u16,
+    pub event_id: Uuid,
+    pub tenant_id: Uuid,
+    pub topic_id: Uuid,
+    pub error: String,
+}
+
+impl EventError {
     pub fn new(event_id: Uuid, tenant_id: Uuid, topic_id: Uuid, error: String) -> Self {
         Self {
             schema_version: 1,

@@ -1,13 +1,11 @@
 use std::time::Duration;
 
 use chrono::Utc;
-use iam_contracts::destination_delivery::DeliveryOutcome;
+use iam_contracts::destination_delivery::{DeliveryOutcome, DeliveryRequest};
 use reqwest::Client;
 use serde_json::{json, Value};
 use tracing::instrument;
 use uuid::Uuid;
-
-use crate::application::delivery::model::DeliveryRequest;
 
 const MAX_BODY_BYTES: usize = 16 * 1024;
 

@@ -4,30 +4,32 @@ mod source;
 
 use std::sync::Arc;
 
+use iam_contracts::destination_registory::DestinationRegistory;
+
 use crate::core::inbox::NewInboxMessage;
 use crate::core::{Pipeline, Projector, StreamSource};
 
-pub struct RetryPipeline {
+pub struct DeliveryDlqPipeline {
     source: Arc<dyn StreamSource>,
     projector: Arc<dyn Projector>,
 }
 
-impl RetryPipeline {
-    pub fn new() -> Self {
+impl DeliveryDlqPipeline {
+    pub fn new(registry: Arc<dyn DestinationRegistory>) -> Self {
         Self {
-            source: Arc::new(source::source()),
-            projector: Arc::new(projector::RetryProjector),
+            source: Arc::new(source::DeliveryDlqSource::new(registry)),
+            projector: Arc::new(projector::DeliveryDlqProjector),
         }
     }
 }
 
-impl Pipeline for RetryPipeline {
+impl Pipeline for DeliveryDlqPipeline {
     fn name(&self) -> &'static str {
         model::SOURCE
     }
 
     fn consumer_group(&self) -> String {
-        "persistence-retries".into()
+        "munnin-persistence-group".into()
     }
 
     fn source(&self) -> Arc<dyn StreamSource> {
