@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::platform::auth::keys::PublicKeyStore;
+use crate::platform::{auth::keys::PublicKeyStore, huginn::HugginService};
 use axum::middleware;
 use iam_contracts::auth::jwt::verifier::JwtVerifier;
 use mimir::http::track;
@@ -29,12 +29,14 @@ async fn main() -> anyhow::Result<()> {
     let publish_roles = config.iam.publish_roles.iter().cloned().collect();
     let public_key = PublicKeyStore::fetch(&config.iam.public_key_url).await?;
     let jwt_verifier = JwtVerifier::from_pem(public_key.as_bytes())?;
+    let huginn_service = Arc::new(HugginService::new(&config.huginn));
     let state = state::AppState {
         config: config.clone(),
         queue,
         publish_roles: Arc::new(publish_roles),
         jwt_verifier: Arc::new(jwt_verifier),
         projections,
+        huginn: huginn_service,
     };
 
     let app = transport::http::router::get_router()

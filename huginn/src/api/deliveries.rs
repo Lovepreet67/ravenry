@@ -3,13 +3,16 @@ use axum::{
     extract::{Path, Query, State},
     routing::get,
 };
-use iam_contracts::auth::context::AuthContext;
+use iam_contracts::{auth::context::AuthContext, destination_delivery::DeliveryRequest};
 use serde::Serialize;
 use uuid::Uuid;
 
 use super::dto::{AttemptDto, DeliveryDto, DeliveryListQuery, ListResponse};
-use crate::error::{AppError, AppResult};
 use crate::state::AppState;
+use crate::{
+    domain::delivery::Delivery,
+    error::{AppError, AppResult},
+};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -17,6 +20,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/tenants/{tenant_id}/events/{event_id}/deliveries",
             get(list_event_deliveries),
+        )
+        .route(
+            "/tenant/{tenant_id}/deleveries/{delivery_id}",
+            get(get_delivery_by_id),
         )
         .route(
             "/tenants/{tenant_id}/deliveries/{delivery_id}/attempts",
@@ -36,6 +43,23 @@ async fn list_deliveries(
 
     let result = state.deliveries.list(&scope, &filter, &page).await?;
     Ok(Json(ListResponse::from_page(result, DeliveryDto::from)))
+}
+
+async fn get_delivery_by_id(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Path((tenant_id, delivery_id)): Path<(Uuid, Uuid)>,
+) -> AppResult<Json<Option<DeliveryRequest>>> {
+    let scope = state.scope(&auth, tenant_id)?;
+
+    let result = state
+        .deliveries
+        .get(&scope, delivery_id)
+        .await?
+        .map(Delivery::try_into)
+        .transpose()
+        .map_err(|err: serde_json::Error| AppError::BadRequest(err.to_string()))?;
+    Ok(Json(result))
 }
 
 /// One row per destination for a single event. The path's event id always

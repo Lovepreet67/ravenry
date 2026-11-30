@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use serde_json::Value;
 use sqlx::{PgPool, Postgres, QueryBuilder};
 use uuid::Uuid;
 
@@ -21,7 +22,7 @@ impl PgDeliveryRepository {
     }
 }
 
-const COLUMNS: &str = "delivery_id, event_id, topic_id, destination_id, status, \
+const COLUMNS: &str = "d.delivery_id, event_id, topic_id,tenant_id, destination_id,raw_payload, destination_config_snapshot, status, \
                        current_attempt, created_at, updated_at";
 
 #[derive(sqlx::FromRow)]
@@ -29,6 +30,9 @@ struct DeliveryRow {
     delivery_id: Uuid,
     event_id: Uuid,
     topic_id: Uuid,
+    tenant_id: Uuid,
+    destination_config_snapshot: Option<Value>,
+    raw_payload: Option<String>,
     destination_id: Uuid,
     status: String,
     current_attempt: i32,
@@ -47,10 +51,13 @@ impl TryFrom<DeliveryRow> for Delivery {
             event_id: r.event_id,
             topic_id: r.topic_id,
             destination_id: r.destination_id,
+            tenant_id: r.tenant_id,
             status,
             current_attempt: r.current_attempt,
             created_at: r.created_at,
             updated_at: r.updated_at,
+            payload: r.raw_payload,
+            destination_config: r.destination_config_snapshot,
         })
     }
 }
@@ -64,7 +71,7 @@ impl DeliveryRepository for PgDeliveryRepository {
         page: &PageRequest,
     ) -> RepoResult<Page<Delivery>> {
         let mut qb = QueryBuilder::<Postgres>::new(format!(
-            "SELECT {COLUMNS} FROM deliveries WHERE tenant_id = "
+            "SELECT {COLUMNS} FROM deliveries left join delivery_attempts as da on delivery_attempts.delivery_id = delivery.delivery_id WHERE tenant_id = "
         ));
         qb.push_bind(scope.tenant_id());
 

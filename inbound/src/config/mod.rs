@@ -1,3 +1,4 @@
+pub mod huginn;
 pub mod iam;
 pub mod projection;
 pub mod server;
@@ -14,6 +15,8 @@ use projection::ProjectionConfig;
 use serde::Deserialize;
 use server::ServerConfig;
 
+use huginn::HuginnConfig;
+
 #[derive(Debug, Deserialize)]
 pub struct Config {
     pub server: ServerConfig,
@@ -21,6 +24,7 @@ pub struct Config {
     pub iam: IamConfig,
     pub projection: ProjectionConfig,
     pub mimir: MimirConfig,
+    pub huginn: HuginnConfig,
 }
 
 impl Config {

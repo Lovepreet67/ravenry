@@ -5,7 +5,7 @@ CREATE TABLE deliveries (
     event_id        UUID        NOT NULL,
     topic_id        UUID        NOT NULL,
     destination_id  UUID        NOT NULL,
-    -- current_attempt INTEGER     NOT NULL DEFAULT 0,
+    current_attempt INTEGER     NOT NULL DEFAULT 0,
     status          VARCHAR(20) NOT NULL,
     
 

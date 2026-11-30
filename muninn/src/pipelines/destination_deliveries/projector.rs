@@ -62,6 +62,7 @@ async fn insert_deliveries(
     let mut topic_ids = Vec::with_capacity(n);
     let mut destination_ids = Vec::with_capacity(n);
     let mut snapshots: Vec<Value> = Vec::with_capacity(n);
+    let mut raw_payloads: Vec<Value> = Vec::with_capacity(n);
     let mut by_id: HashMap<Uuid, &DeliveryRequest> = HashMap::with_capacity(n);
 
     for (req, snap) in items {
@@ -71,6 +72,7 @@ async fn insert_deliveries(
         topic_ids.push(req.topic_id);
         destination_ids.push(req.destination_id);
         snapshots.push(snap.clone());
+        raw_payloads.push(req.payload.clone());
         by_id.insert(req.delivery_id, req);
     }
 
@@ -84,15 +86,18 @@ async fn insert_deliveries(
         WITH input AS (
             SELECT * FROM UNNEST(
                 $1::uuid[], $2::uuid[], $3::uuid[],
-                $4::uuid[], $5::uuid[], $6::jsonb[]
-            ) AS u(delivery_id, tenant_id, event_id, topic_id, destination_id, snapshot)
+                $4::uuid[], $5::uuid[], $6::jsonb[], $7::jsonb[]
+            ) AS u(
+                delivery_id, tenant_id, event_id, topic_id,
+                destination_id, snapshot, raw_payload
+            )
         ),
         ins AS (
             INSERT INTO deliveries
                 (delivery_id, tenant_id, event_id, topic_id, destination_id,
-                 status, destination_config_snapshot)
+                 status, destination_config_snapshot, raw_payload)
             SELECT i.delivery_id, i.tenant_id, i.event_id, i.topic_id,
-                   i.destination_id, 'pending', i.snapshot
+                   i.destination_id, 'pending', i.snapshot, i.raw_payload
               FROM input i
              WHERE EXISTS (
                    SELECT 1 FROM events e
@@ -117,6 +122,7 @@ async fn insert_deliveries(
     .bind(&topic_ids)
     .bind(&destination_ids)
     .bind(&snapshots)
+    .bind(&raw_payloads)
     .fetch_all(&mut *conn)
     .await?;
 
