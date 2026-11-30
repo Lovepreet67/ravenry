@@ -51,6 +51,7 @@ pub fn tenant_projection_keys(tenant_id: Uuid) -> String {
 
 /// Registry of active tenant/topic pairs available for event consumption.
 pub const ACTIVE_TOPIC_STREAMS: &str = "v1:registry:active-topic-streams";
+pub const ACTIVE_DESTINATION_STREAMS: &str = "v1:registry:active-destination-streams";
 
 /// Redis hash containing the current state of a delivery.
 ///
@@ -82,30 +83,7 @@ pub fn destination_retry(tenant_id: Uuid, destination_id: Uuid) -> String {
     return format!("{KEY_PREFIX}:tenant:{tenant_id}:dest:{destination_id}:retry");
 }
 
-/// Stream containing terminally failed deliveries for a destination.
-pub fn destination_dlq(tenant_id: Uuid, destination_id: Uuid) -> String {
-    return format!("{KEY_PREFIX}:tenant:{tenant_id}:dest:{destination_id}:dlq");
-}
-
-/// Redis hash containing DLQ messages that still need to be
-/// published to the StreamForge DLQ queue.
-///
-/// Field: delivery_id
-/// Value: serialized DlqMessage
-pub fn destination_dlq_pending(tenant_id: Uuid, destination_id: Uuid) -> String {
-    return format!("{KEY_PREFIX}:tenant:{tenant_id}:dest:{destination_id}:dlq-pending");
-}
-
 /// Prefix used by Lua scripts to construct per-delivery state keys.
 pub fn destination_delivery_state_prefix(tenant_id: Uuid, destination_id: Uuid) -> String {
     return format!("{KEY_PREFIX}:tenant:{tenant_id}:dest:{destination_id}:delivery:");
-}
-
-/// Set containing destinations that have pending DLQ messages.
-///
-/// Members use the format: tenant_id:destination_id
-pub const PENDING_DLQ_DESTINATIONS: &str = "v1:registry:pending-dlq-destinations";
-
-pub fn pending_dlq_destination(tenant_id: Uuid, destination_id: Uuid) -> String {
-    return format!("{tenant_id}:{destination_id}");
 }

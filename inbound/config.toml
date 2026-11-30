@@ -9,3 +9,6 @@ enabled = true
 environment = "production"
 endpoint = "http://otel-collector:4318"
 sample_ratio = 1.0
+
+[huginn]
+base_url = "http://huginn:8081"

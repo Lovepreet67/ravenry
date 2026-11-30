@@ -1,7 +1,7 @@
-use std::{fmt::Display, str::FromStr};
-
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
+
+use std::{fmt::Display, str::FromStr};
 
 fn deserialize_num_or_string<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where

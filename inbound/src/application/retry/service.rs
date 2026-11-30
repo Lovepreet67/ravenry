@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use iam_contracts::streams;
 use metrics::counter;
 use mimir::names;
 use streamforge::{message::Message, traits::Queue};
@@ -7,52 +8,60 @@ use uuid::Uuid;
 
 use crate::{
     application::retry::{command::RetryCommand, error::RetryError},
-    platform::projection_store::ProjectionStore,
+    platform::{huginn::HugginService, projection_store::ProjectionStore},
 };
 
 pub struct RetryService {
     queue: Arc<dyn Queue>,
     projections: ProjectionStore,
+    huginn: Arc<HugginService>,
 }
 
 impl RetryService {
-    pub fn new(queue: Arc<dyn Queue>, projections: ProjectionStore) -> Self {
-        Self { queue, projections }
+    pub fn new(
+        queue: Arc<dyn Queue>,
+        projections: ProjectionStore,
+        huginn: Arc<HugginService>,
+    ) -> Self {
+        Self {
+            queue,
+            projections,
+            huginn,
+        }
     }
 
     pub async fn initiate_retry(
         &self,
+        auth_token: &str,
         tenant_id: Uuid,
         command: RetryCommand,
     ) -> Result<String, RetryError> {
         counter!(names::MANUAL_RETRY_RECEIVED).increment(1);
-        let attempts = self
-            .projections
-            .assert_delivery_exist(tenant_id, command.destination_id, command.delivery_id)
+        // get the value from the huggin service
+        let delivery_request = self
+            .huginn
+            .get_delivery_by_id(auth_token, &tenant_id, &command.delivery_id)
             .await
             .map_err(|err| RetryError::InvalidRequest(err.to_string()))?;
-        let event = iam_contracts::events::RetryEvent::new(
-            command.delivery_id,
-            tenant_id,
-            command.destination_id,
-            attempts,
-        );
+        let mut delivery_request = delivery_request.ok_or(RetryError::DeliveryNotFound)?;
 
-        let payload = serde_json::to_vec(&event)
+        if let Some(curr_attempt) = delivery_request.curr_attempt {
+            delivery_request.curr_attempt = Some(curr_attempt + 1);
+        } else {
+            delivery_request.curr_attempt = Some(1);
+        }
+        let payload = serde_json::to_vec(&delivery_request)
             .map_err(|err| RetryError::InvalidRequest(err.to_string()))?;
 
-        let message = Message::new(payload).with_id(event.delivery_id.to_string());
-        let destination = iam_contracts::streams::MANUALY_RETRY;
+        let message = Message::new(payload).with_id(delivery_request.delivery_id.to_string());
+        let stream_destination =
+            streams::destination_deliveries(tenant_id, delivery_request.destination_id);
 
         let message_id = self
             .queue
-            .publish(&destination, message)
+            .publish(&stream_destination, message)
             .await
             .map_err(|_| RetryError::QueueUnavailable)?;
-        self.projections
-            .mark_delivery_pending(tenant_id, command.destination_id, command.delivery_id)
-            .await
-            .map_err(|e| RetryError::InvalidRequest(e.to_string()))?;
         counter!(names::MANUAL_RETRY_PUBLISHED).increment(1);
         Ok(message_id)
     }
