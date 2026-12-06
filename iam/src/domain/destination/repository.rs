@@ -1,13 +1,11 @@
 use std::{collections::HashMap, fmt::Debug, println};
 
+use iam_contracts::destination::{Destination, DestinationType};
 use sqlx::{PgPool, Postgres, QueryBuilder, types::Json};
+use tracing::{error, info};
 
 use crate::{
-    domain::destination::{
-        common::DestinationType,
-        dto::DestinationFilter,
-        model::{Destination, NewDestination},
-    },
+    domain::destination::{dto::DestinationFilter, model::NewDestination},
     platform::outbox::{event::NewOutboxEvent, store as outbox_store},
     shared::{
         error::ApiResult,
@@ -23,6 +21,7 @@ pub trait DestinationRepository: Send + Sync + Debug {
         filter: &DestinationFilter,
         pagination: &Pagination,
     ) -> ApiResult<PaginatedList<Destination>>;
+    async fn list_all(&self, tenant_id: uuid::Uuid) -> ApiResult<Vec<Destination>>;
     async fn create(&self, destination: NewDestination) -> ApiResult<Destination>;
     async fn update(&self, destination: Destination) -> ApiResult<Destination>;
     async fn get_by_id(
@@ -51,24 +50,24 @@ struct DestinationRow {
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
 
-impl From<DestinationRow> for Destination {
-    fn from(row: DestinationRow) -> Self {
-        Self {
-            id: row.id,
-            name: row.name,
-            description: row.description,
-            kind: row.kind,
-            destination_url: row.destination_url,
-            is_active: row.is_active,
-            delivery_timeout_seconds: row.delivery_timeout_seconds,
-            tenant_id: row.tenant_id,
-            max_attempts: row.max_attempts,
-            retry_delay_ms: row.retry_delay_ms,
-            created_by: row.created_by,
-            last_updated_by: row.last_updated_by,
-            headers: row.headers.0,
-            created_at: row.created_at,
-            updated_at: row.updated_at,
+impl Into<Destination> for DestinationRow {
+    fn into(self) -> Destination {
+        Destination {
+            id: self.id,
+            name: self.name,
+            description: self.description,
+            kind: self.kind,
+            url: self.destination_url,
+            timeout: self.delivery_timeout_seconds as u64,
+            is_active: self.is_active,
+            tenant_id: self.tenant_id,
+            max_attempts: self.max_attempts as u64,
+            retry_delay_ms: self.retry_delay_ms as u64,
+            created_by: self.created_by,
+            last_updated_by: self.last_updated_by,
+            headers: self.headers.0,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
         }
     }
 }
@@ -118,7 +117,7 @@ fn apply_filter<'a>(
 impl DestinationRepository for DatabaseDestinationRepository {
     async fn create(&self, destination: NewDestination) -> ApiResult<Destination> {
         let mut tx = self.db_conn.begin().await?;
-        let created = sqlx::query_as!(
+        let created: DestinationRow = sqlx::query_as!(
             DestinationRow,
             r#"INSERT INTO destinations
                 (name, kind, description, destination_url, delivery_timeout_seconds,
@@ -134,9 +133,9 @@ impl DestinationRepository for DatabaseDestinationRepository {
             destination.kind as DestinationType,
             destination.description,
             destination.destination_url,
-            destination.delivery_timeout_seconds,
-            destination.max_attempts,
-            destination.retry_delay_ms,
+            destination.delivery_timeout_seconds as i32,
+            destination.max_attempts as i32,
+            destination.retry_delay_ms as i32,
             Json(&destination.headers) as _,
             destination.tenant_id,
             destination.created_by,
@@ -213,6 +212,55 @@ impl DestinationRepository for DatabaseDestinationRepository {
         })
     }
 
+    async fn list_all(&self, tenant_id: uuid::Uuid) -> ApiResult<Vec<Destination>> {
+        let mut data_qb: QueryBuilder<Postgres> = QueryBuilder::new(
+            "SELECT id, name, kind, description, destination_url, \
+            max_attempts, retry_delay_ms, headers, \
+             delivery_timeout_seconds, is_active, tenant_id, created_by, \
+             last_updated_by, created_at, updated_at \
+             FROM destinations where tenant_id = ",
+        );
+        data_qb.push_bind(tenant_id);
+        let rows = data_qb
+            .build_query_as::<DestinationRow>()
+            .fetch_all(&self.db_conn)
+            .await?
+            .into_iter()
+            .map(DestinationRow::into)
+            .collect();
+
+        Ok(rows)
+    }
+    // async fn list_all(&self, tenant_id: uuid::Uuid) -> ApiResult<Vec<Destination>> {
+    //     let mut data_qb: QueryBuilder<Postgres> = QueryBuilder::new(
+    //         "SELECT id, name, kind, description, destination_url, \
+    //      max_attempts, retry_delay_ms, headers, \
+    //      delivery_timeout_seconds, is_active, tenant_id, created_by, \
+    //      last_updated_by, created_at, updated_at \
+    //      FROM destinations WHERE tenant_id = ",
+    //     );
+    //     data_qb.push_bind(tenant_id);
+
+    //     let rows = match data_qb
+    //         .build_query_as::<DestinationRow>()
+    //         .fetch_all(&self.db_conn)
+    //         .await
+    //     {
+    //         Ok(rows) => rows,
+    //         Err(err) => {
+    //             error!(
+    //                 err=%err,
+    //                 "Failed to query destinations for tenant {tenant_id}: {err}"
+    //             );
+    //             return Err(err.into());
+    //         }
+    //     };
+
+    //     let destinations = rows.into_iter().map(DestinationRow::into).collect();
+
+    //     Ok(destinations)
+    // }
+
     async fn update(&self, destination: Destination) -> ApiResult<Destination> {
         let mut tx = self.db_conn.begin().await?;
         let updated = sqlx::query_as!(
@@ -231,11 +279,11 @@ impl DestinationRepository for DatabaseDestinationRepository {
             destination.name,
             destination.description,
             destination.kind as DestinationType,
-            destination.destination_url,
+            destination.url,
             destination.is_active,
-            destination.delivery_timeout_seconds,
-            destination.max_attempts,
-            destination.retry_delay_ms,
+            destination.timeout as i32,
+            destination.max_attempts as i32,
+            destination.retry_delay_ms as i32,
             Json(&destination.headers) as _,
             destination.last_updated_by,
             destination.id,

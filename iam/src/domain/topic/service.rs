@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
+use iam_contracts::topic::DestinationLink;
 use uuid::Uuid;
 
 use crate::{
     domain::topic::{
         dto::{CreateTopicRequest, Topic as TopicDto, TopicFilter, UpdateTopicRequest},
-        model::{DestinationLink, NewTopic, Topic},
+        mapper::updated_topic,
+        model::NewTopic,
         repository::TopicRepository,
     },
     shared::{
@@ -61,7 +63,7 @@ pub async fn update(
         .await?
         .ok_or_else(|| ApiError::NotFound)?;
 
-    let mut updated = Topic::updated_destination(existing, req);
+    let mut updated = updated_topic(existing, req);
     updated.last_updated_by = user_id.to_string();
 
     let saved = topic_repo.update(updated).await?;

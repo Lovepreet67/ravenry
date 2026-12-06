@@ -3,9 +3,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use std::{default, sync::Arc};
+use std::sync::Arc;
 
-use crate::destination::ResolvedDestination;
+use crate::destination::Destination;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeliveryRequest {
@@ -16,8 +16,8 @@ pub struct DeliveryRequest {
     pub topic_id: Uuid,
     pub destination_id: Uuid,
     pub payload: serde_json::Value,
-    pub destination_config: Arc<ResolvedDestination>,
-    pub curr_attempt: Option<u32>,
+    pub destination_config: Arc<Destination>,
+    pub curr_attempt: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -25,7 +25,7 @@ pub struct DeliveryOutcome {
     pub schema_version: u16,
     pub delivery_id: Uuid,
     pub attempt_id: Uuid,
-    pub attempt: u32,
+    pub attempt: u64,
     pub event_id: Uuid,
     pub tenant_id: Uuid,
     pub topic_id: Uuid,

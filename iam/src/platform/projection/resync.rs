@@ -1,5 +1,6 @@
 use redis::{AsyncCommands, aio::ConnectionManager};
 use sqlx::{PgPool, Postgres};
+use tracing::info;
 use uuid::Uuid;
 
 use iam_contracts::keys::PROJECTION_VERSION_KEY;
@@ -32,9 +33,11 @@ pub async fn resync(pool: &PgPool, connection: &mut ConnectionManager) -> Resync
     )
     .fetch_all(pool)
     .await?;
+    info!("Got tenants from database");
 
     // Rebuild and publish each tenant's current projection.
     for tenant_id in tenant_ids {
+        info!(tenant_id=%tenant_id,"syncing for  tenant ");
         let projection = rebuild::rebuild(pool, tenant_id).await?;
 
         writer::write_projection(connection, tenant_id, projection.as_ref()).await?;

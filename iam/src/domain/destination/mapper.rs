@@ -1,4 +1,5 @@
 use crate::domain::destination::{dto, model};
+use iam_contracts::destination::Destination;
 
 impl model::NewDestination {
     pub fn from_req(
@@ -21,15 +22,15 @@ impl model::NewDestination {
     }
 }
 
-impl From<model::Destination> for dto::Destination {
-    fn from(value: model::Destination) -> Self {
+impl From<Destination> for dto::Destination {
+    fn from(value: Destination) -> Self {
         Self {
             id: value.id,
             name: value.name,
             kind: value.kind,
-            destination_url: value.destination_url,
+            destination_url: value.url,
             is_active: value.is_active,
-            delivery_timeout_seconds: value.delivery_timeout_seconds,
+            delivery_timeout_seconds: value.timeout,
             retry_delay_ms: value.retry_delay_ms,
             max_attempts: value.max_attempts,
             headers: value.headers,
@@ -41,39 +42,37 @@ impl From<model::Destination> for dto::Destination {
     }
 }
 
-impl model::Destination {
-    pub fn updated_destination(
-        mut existing: model::Destination,
-        update_req: dto::UpdateDestinationRequest,
-    ) -> Self {
-        if let Some(name) = update_req.name {
-            existing.name = name;
-        }
-        if let Some(description) = update_req.description {
-            existing.description = Some(description);
-        }
-
-        if let Some(destination_url) = update_req.destination_url {
-            existing.destination_url = destination_url;
-        }
-        if let Some(delivery_timeout_seconds) = update_req.delivery_timeout_seconds {
-            existing.delivery_timeout_seconds = delivery_timeout_seconds;
-        }
-        if let Some(kind) = update_req.kind {
-            existing.kind = kind;
-        }
-        if let Some(is_active) = update_req.is_active {
-            existing.is_active = is_active;
-        }
-        if let Some(retry_delay_ms) = update_req.retry_delay_ms {
-            existing.retry_delay_ms = retry_delay_ms;
-        }
-        if let Some(max_attempts) = update_req.max_attempts {
-            existing.max_attempts = max_attempts;
-        }
-        if let Some(headers) = update_req.headers {
-            existing.headers = headers
-        }
-        existing
+pub fn updated_destination(
+    mut existing: Destination,
+    update_req: dto::UpdateDestinationRequest,
+) -> Destination {
+    if let Some(name) = update_req.name {
+        existing.name = name;
     }
+    if let Some(description) = update_req.description {
+        existing.description = Some(description);
+    }
+
+    if let Some(destination_url) = update_req.destination_url {
+        existing.url = destination_url;
+    }
+    if let Some(delivery_timeout_seconds) = update_req.delivery_timeout_seconds {
+        existing.timeout = delivery_timeout_seconds;
+    }
+    if let Some(kind) = update_req.kind {
+        existing.kind = kind;
+    }
+    if let Some(is_active) = update_req.is_active {
+        existing.is_active = is_active;
+    }
+    if let Some(retry_delay_ms) = update_req.retry_delay_ms {
+        existing.retry_delay_ms = retry_delay_ms;
+    }
+    if let Some(max_attempts) = update_req.max_attempts {
+        existing.max_attempts = max_attempts;
+    }
+    if let Some(headers) = update_req.headers {
+        existing.headers = headers
+    }
+    existing
 }
