@@ -23,7 +23,7 @@ pub async fn retry(
     // Tenant context must come from a trusted, validated identity.
     // Replace this with the actual tenant context from your IAM contract.
     auth_context.assert_tenant_any_access(tenant_id, &state.config.iam.publish_roles)?;
-    let service = RetryService::new(state.queue, state.projections, state.huginn);
+    let service = RetryService::new(state.queue, state.huginn);
     // we need to get the header from the request headers
     let auth_token = headers
         .get(header::AUTHORIZATION)
