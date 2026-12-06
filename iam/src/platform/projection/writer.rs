@@ -1,8 +1,6 @@
-use std::println;
-
 use redis::{Script, aio::ConnectionManager};
 use serde_json::to_string;
-use tracing::{error, info};
+use tracing::error;
 use uuid::Uuid;
 
 use crate::platform::projection::rebuild::TenantProjection;
@@ -53,7 +51,6 @@ pub async fn write_projection(
     tenant_id: Uuid,
     projection: Option<&TenantProjection>,
 ) -> Result<(), ProjectionWriteError> {
-    info!("Writing the projection to redis");
     // Validate that the projection belongs to the requested tenant.
     if let Some(projection) = projection {
         if projection.tenant.id != tenant_id {
@@ -70,7 +67,6 @@ pub async fn write_projection(
         Some(projection) => to_string(projection)?,
         None => String::new(),
     };
-    info!(payload);
 
     let index_key = tenant_projection_keys(tenant_id);
 

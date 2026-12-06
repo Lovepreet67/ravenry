@@ -231,35 +231,6 @@ impl DestinationRepository for DatabaseDestinationRepository {
 
         Ok(rows)
     }
-    // async fn list_all(&self, tenant_id: uuid::Uuid) -> ApiResult<Vec<Destination>> {
-    //     let mut data_qb: QueryBuilder<Postgres> = QueryBuilder::new(
-    //         "SELECT id, name, kind, description, destination_url, \
-    //      max_attempts, retry_delay_ms, headers, \
-    //      delivery_timeout_seconds, is_active, tenant_id, created_by, \
-    //      last_updated_by, created_at, updated_at \
-    //      FROM destinations WHERE tenant_id = ",
-    //     );
-    //     data_qb.push_bind(tenant_id);
-
-    //     let rows = match data_qb
-    //         .build_query_as::<DestinationRow>()
-    //         .fetch_all(&self.db_conn)
-    //         .await
-    //     {
-    //         Ok(rows) => rows,
-    //         Err(err) => {
-    //             error!(
-    //                 err=%err,
-    //                 "Failed to query destinations for tenant {tenant_id}: {err}"
-    //             );
-    //             return Err(err.into());
-    //         }
-    //     };
-
-    //     let destinations = rows.into_iter().map(DestinationRow::into).collect();
-
-    //     Ok(destinations)
-    // }
 
     async fn update(&self, destination: Destination) -> ApiResult<Destination> {
         let mut tx = self.db_conn.begin().await?;

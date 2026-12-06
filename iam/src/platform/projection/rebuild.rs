@@ -7,7 +7,6 @@ use iam_contracts::{
 };
 use serde::Serialize;
 use sqlx::PgPool;
-use tracing::info;
 use uuid::Uuid;
 
 use crate::{
@@ -32,22 +31,18 @@ pub struct TenantProjection {
 ///
 /// Returns `Ok(None)` if the tenant no longer exists.
 pub async fn rebuild(pool: &PgPool, tenant_id: Uuid) -> Result<Option<TenantProjection>, ApiError> {
-    info!("Getting deatils from databse");
     let tenant_repo = domain::tenant::repository::DatabaseTenantRepository::new(pool.clone());
     let tenant = tenant_repo.get(tenant_id).await?;
-    info!("Got tenant");
     let Some(tenant) = tenant else {
         return Ok(None);
     };
 
     let topic_repo = domain::topic::repository::DatabaseTopicRepository::new(pool.clone());
     let topics = topic_repo.list_all(tenant_id).await?;
-    info!("Got topics");
 
     let destination_repo =
         domain::destination::repository::DatabaseDestinationRepository::new(pool.clone());
     let destinations = destination_repo.list_all(tenant_id).await?;
-    info!("Got Destinations");
 
     let subscription_rows = sqlx::query_as::<_, DestinationLink>(
         r#"
@@ -64,7 +59,6 @@ pub async fn rebuild(pool: &PgPool, tenant_id: Uuid) -> Result<Option<TenantProj
     .bind(topics.iter().map(|t| t.id).collect::<Vec<Uuid>>())
     .fetch_all(pool)
     .await?;
-    info!("Got subscriptions");
 
     let mut subscriptions_by_topic: std::collections::HashMap<Uuid, Vec<Uuid>> =
         std::collections::HashMap::new();
@@ -75,7 +69,6 @@ pub async fn rebuild(pool: &PgPool, tenant_id: Uuid) -> Result<Option<TenantProj
             .or_default()
             .push(subscription.destination_id);
     }
-    info!("Got the info from the database in tenant");
     Ok(Some(TenantProjection {
         tenant,
         topics,
