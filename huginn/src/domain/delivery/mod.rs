@@ -63,7 +63,7 @@ impl TryInto<DeliveryRequest> for Delivery {
             event_id: self.event_id,
             destination_id: self.destination_id,
             delivery_id: self.delivery_id,
-            curr_attempt: Some(u32::try_from(self.current_attempt).unwrap_or(1)),
+            curr_attempt: Some(u64::try_from(self.current_attempt).unwrap_or(1)),
             destination_config: destination_config,
             payload: payload,
         })

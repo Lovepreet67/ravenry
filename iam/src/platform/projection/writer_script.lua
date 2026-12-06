@@ -3,17 +3,19 @@ local registry_key = KEYS[2]
 local raw = ARGV[1]
 local requested_tenant_id = ARGV[2]
 
-local function safe_json_or_str(val)
-    if val == nil or val == cjson.null then
-        return ''
+local function headers_to_json(h)
+    if h == nil or h == cjson.null then
+        return '{}'
     end
-    if type(val) == 'boolean' then
-        return val and 'true' or 'false'
+    if type(h) == 'string' then
+        -- already a JSON string, store as-is (don't encode again)
+        return h
     end
-    if type(val) == 'table' then
-        return cjson.encode(val)
+    if type(h) == 'table' and next(h) == nil then
+        -- cjson encodes empty tables as [] which breaks HashMap
+        return '{}'
     end
-    return tostring(val)
+    return cjson.encode(h)
 end
 
 local function safe_str(val)
@@ -55,7 +57,7 @@ end
 local projection = cjson.decode(raw)
 local tenant = projection.tenant
 local tenant_id = tenant.id
-local dest_map = projection.topic_destinations
+local dest_map = projection.topic_subscriptions
 
 local meta_key = 'v1:tenant:' .. tenant_id .. ':meta'
 local topics_key = 'v1:tenant:' .. tenant_id .. ':topics'
@@ -126,16 +128,17 @@ if type(projection.destinations) == 'table' then
 
         redis.call(
             'HSET', dest_key,
+            'id', safe_str(destination.id),
             'name', safe_str(destination.name),
             'description', safe_str(destination.description),
             'kind', safe_str(destination.kind),
             'is_active', safe_str(destination.is_active),
             'tenant_id', safe_str(destination.tenant_id),
-            'url', safe_str(destination.destination_url),
-            'timeout', safe_str(destination.delivery_timeout_seconds),
+            'url', safe_str(destination.url),
+            'timeout', safe_str(destination.timeout),
             'max_attempts', safe_str(destination.max_attempts),
             'retry_delay_ms', safe_str(destination.retry_delay_ms),
-            'headers', safe_json_or_str(destination.headers),
+            'headers', headers_to_json(destination.headers),
             'created_by', safe_str(destination.created_by),
             'last_updated_by', safe_str(destination.last_updated_by),
             'created_at', safe_str(destination.created_at),

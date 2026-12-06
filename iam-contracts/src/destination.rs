@@ -1,3 +1,4 @@
+use crate::serde_helper::deserialize_bool_or_string;
 use chrono::Utc;
 use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::prelude::{FromRow, Type};
@@ -23,6 +24,24 @@ where
     }
 }
 
+fn deserialize_headers<'de, D>(deserializer: D) -> Result<HashMap<String, String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum MapOrString {
+        Map(HashMap<String, String>),
+        Str(String),
+    }
+
+    match MapOrString::deserialize(deserializer)? {
+        MapOrString::Map(m) => Ok(m),
+        MapOrString::Str(s) if s.trim().is_empty() => Ok(HashMap::new()),
+        MapOrString::Str(s) => serde_json::from_str(&s).map_err(serde::de::Error::custom),
+    }
+}
+
 fn default_max_attempts() -> u64 {
     3
 }
@@ -43,6 +62,7 @@ pub struct Destination {
     pub name: String,
     pub description: Option<String>,
     pub kind: DestinationType,
+    #[serde(deserialize_with = "deserialize_bool_or_string")]
     pub is_active: bool,
     pub tenant_id: uuid::Uuid,
     pub url: String,
@@ -59,6 +79,7 @@ pub struct Destination {
     )]
     pub retry_delay_ms: u64,
     #[sqlx(json)]
+    #[serde(default, deserialize_with = "deserialize_headers")]
     pub headers: HashMap<String, String>,
     pub created_by: String,
     pub last_updated_by: String,

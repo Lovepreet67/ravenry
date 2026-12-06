@@ -1,15 +1,13 @@
 use std::{collections::HashMap, time::Duration};
 
 use anyhow::{bail, Context};
-use iam_contracts::{
-    destination::{DestinationProjection, ResolvedDestination},
-    keys,
-};
+use iam_contracts::{destination::Destination, keys};
 use redis::{
     aio::{ConnectionManager, ConnectionManagerConfig},
     AsyncCommands,
 };
 use streamforge::QueueError;
+use tracing::error;
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -41,7 +39,7 @@ impl ProjectionStore {
         &self,
         tenant_id: Uuid,
         destination_ids: &[Uuid],
-    ) -> anyhow::Result<Vec<ResolvedDestination>> {
+    ) -> anyhow::Result<Vec<Destination>> {
         let mut connection = self.connection.clone();
         // Round trip 2: fetch all destination hashes in one pipeline.
         let mut pipeline = redis::pipe();
@@ -64,18 +62,21 @@ impl ProjectionStore {
                 );
             }
 
-            let config: DestinationProjection =
-                serde_json::from_value(serde_json::to_value(fields)?).with_context(|| {
-                    format!(
-                        "invalid destination projection \
+            let config: Destination = match serde_json::from_value(serde_json::to_value(fields)?) {
+                Ok(v) => Ok(v),
+                Err(e) => {
+                    error!(e=%e, "Error while deserializing destination");
+                    Err(e)
+                }
+            }
+            .with_context(|| {
+                format!(
+                    "invalid destination projection \
                          (tenant_id={tenant_id}, destination_id={destination_id})"
-                    )
-                })?;
+                )
+            })?;
 
-            destinations.push(ResolvedDestination {
-                id: *destination_id,
-                config,
-            });
+            destinations.push(config);
         }
 
         Ok(destinations)
@@ -85,7 +86,7 @@ impl ProjectionStore {
         &self,
         tenant_id: Uuid,
         topic_id: Uuid,
-    ) -> anyhow::Result<Vec<ResolvedDestination>> {
+    ) -> anyhow::Result<Vec<Destination>> {
         let mut connection = self.connection.clone();
 
         // Round trip 1: fetch every subscribed destination ID.

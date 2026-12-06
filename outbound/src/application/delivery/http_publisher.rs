@@ -61,7 +61,7 @@ impl HttpPublisher {
         &self,
         request: &DeliveryRequest,
         attempt_id: Uuid,
-        attempt: u32,
+        attempt: u64,
     ) -> DeliveryOutcome {
         let attempted_at = Utc::now();
 
@@ -77,17 +77,16 @@ impl HttpPublisher {
             )
             .expect("UUID is always valid ASCII"),
         );
-        if let Some(headers) = &request.destination_config.config.headers {
-            for (h_key, h_val) in headers {
-                let h_name = HeaderName::from_str(h_key).expect("Always valid header");
-                let h_val = HeaderValue::from_str(h_val).expect("Always valid header value");
-                header_map.insert(h_name, h_val);
-            }
+
+        for (h_key, h_val) in &request.destination_config.headers {
+            let h_name = HeaderName::from_str(h_key).expect("Always valid header");
+            let h_val = HeaderValue::from_str(h_val).expect("Always valid header value");
+            header_map.insert(h_name, h_val);
         }
         let result = self
             .client
-            .post(&request.destination_config.config.url)
-            .timeout(Duration::from_secs(destination.config.timeout))
+            .post(&request.destination_config.url)
+            .timeout(Duration::from_secs(destination.timeout))
             .headers(header_map)
             .json(&request.payload)
             .send()

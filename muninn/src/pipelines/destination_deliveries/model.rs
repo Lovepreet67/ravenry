@@ -25,13 +25,14 @@ pub fn decode(raw: &[u8]) -> Result<(DeliveryRequest, Value), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::{collections::HashMap, sync::Arc};
 
     use super::*;
-    use iam_contracts::destination::{DestinationProjection, ResolvedDestination};
+    use chrono::Utc;
+    use iam_contracts::destination::{Destination, DestinationType};
     use uuid::Uuid;
 
-    fn sample(success: bool, will_retry: bool) -> DeliveryRequest {
+    fn sample(_success: bool, _will_retry: bool) -> DeliveryRequest {
         DeliveryRequest {
             schema_version: 1,
             delivery_id: Uuid::new_v4(),
@@ -40,19 +41,22 @@ mod tests {
             topic_id: Uuid::new_v4(),
             destination_id: Uuid::new_v4(),
             payload: "working".into(),
-            destination_config: Arc::new(ResolvedDestination {
+            destination_config: Arc::new(Destination {
                 id: Uuid::new_v4(),
-                config: DestinationProjection {
-                    name: "test".into(),
-                    url: "http://sample.com".into(),
-                    kind: "http".into(),
-                    status: "active".into(),
-                    timeout: 100,
-                    max_attempts: 10,
-                    retry_delay_ms: 2000,
-                    version: "v1".into(),
-                    headers: None,
-                },
+                name: "test".into(),
+                description: None,
+                tenant_id: Uuid::new_v4(),
+                url: "http://sample.com".into(),
+                kind: DestinationType::Http,
+                is_active: true,
+                timeout: 100,
+                max_attempts: 10,
+                retry_delay_ms: 2000,
+                headers: HashMap::new(),
+                created_at: Utc::now(),
+                updated_at: Utc::now(),
+                created_by: "asdf".into(),
+                last_updated_by: "asdf".into(),
             }),
             curr_attempt: None,
         }

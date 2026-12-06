@@ -34,8 +34,8 @@ impl DeliveryService {
             return Ok(outcome);
         }
         let retry_policy = RetryPolicy::new(
-            request.destination_config.config.max_attempts,
-            request.destination_config.config.retry_delay_ms,
+            request.destination_config.max_attempts,
+            request.destination_config.retry_delay_ms,
         );
 
         match retry_policy.on_failure(request.curr_attempt.unwrap_or(1)) {
