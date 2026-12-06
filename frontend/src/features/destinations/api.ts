@@ -47,6 +47,7 @@ export async function updateDestination(
   destinationId: string,
   input: UpdateDestinationInput,
 ): Promise<Destination> {
+  console.log(input)
   const response = await apiClient.patch<Destination>(
     `${basePath(tenantId)}/${destinationId}`,
     input,

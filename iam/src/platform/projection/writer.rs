@@ -100,6 +100,7 @@ for _, destination in ipairs(projection.destinations) do
         'timeout', tostring(destination.delivery_timeout_seconds),
         'max_attempts', tostring(destination.max_attempts),
         'retry_delay_ms', tostring(destination.retry_delay_ms),
+        'headers',tostring(destination.headers),
         'version', '1'
     )
 end

@@ -1,4 +1,5 @@
 use serde::Serialize;
+use serde_json::Value;
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
@@ -37,6 +38,7 @@ pub struct DestinationProjection {
     pub delivery_timeout_seconds: i32,
     pub max_attempts: i32,
     pub retry_delay_ms: i32,
+    pub headers: Option<String>,
 }
 
 #[derive(Debug, FromRow)]
@@ -63,6 +65,7 @@ struct DestinationRow {
     delivery_timeout_seconds: i32,
     max_attempts: i32,
     retry_delay_ms: i32,
+    headers: Option<Value>,
 }
 
 #[derive(Debug, FromRow)]
@@ -115,7 +118,8 @@ pub async fn rebuild(
             is_active,
             delivery_timeout_seconds,
             max_attempts,
-            retry_delay_ms
+            retry_delay_ms,
+            headers
         FROM destinations
         WHERE tenant_id = $1
         ORDER BY id
@@ -175,6 +179,7 @@ pub async fn rebuild(
             delivery_timeout_seconds: destination.delivery_timeout_seconds,
             retry_delay_ms: destination.retry_delay_ms,
             max_attempts: destination.max_attempts,
+            headers: destination.headers.map(|headers| headers.to_string()),
         })
         .collect();
 

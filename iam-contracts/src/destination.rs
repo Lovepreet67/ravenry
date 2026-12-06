@@ -1,7 +1,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
-use std::{fmt::Display, str::FromStr};
+use std::{collections::HashMap, fmt::Display, str::FromStr};
 
 fn deserialize_num_or_string<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
@@ -48,6 +48,7 @@ pub struct DestinationProjection {
     )]
     pub retry_delay_ms: u64,
     pub version: String,
+    pub headers: Option<HashMap<String, String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

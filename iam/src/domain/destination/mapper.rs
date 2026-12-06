@@ -15,6 +15,7 @@ impl model::NewDestination {
             delivery_timeout_seconds: req.delivery_timeout_seconds,
             retry_delay_ms: req.retry_delay_ms,
             max_attempts: req.max_attempts,
+            headers: req.headers,
             created_by: created_by.into(),
         }
     }
@@ -31,6 +32,7 @@ impl From<model::Destination> for dto::Destination {
             delivery_timeout_seconds: value.delivery_timeout_seconds,
             retry_delay_ms: value.retry_delay_ms,
             max_attempts: value.max_attempts,
+            headers: value.headers,
             created_by: value.created_by,
             last_updated_by: value.last_updated_by,
             created_at: value.created_at,
@@ -69,7 +71,9 @@ impl model::Destination {
         if let Some(max_attempts) = update_req.max_attempts {
             existing.max_attempts = max_attempts;
         }
-
+        if let Some(headers) = update_req.headers {
+            existing.headers = headers
+        }
         existing
     }
 }

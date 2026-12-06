@@ -1,6 +1,6 @@
-use std::{fmt::Debug, println};
+use std::{collections::HashMap, fmt::Debug, println};
 
-use sqlx::{PgPool, Postgres, QueryBuilder};
+use sqlx::{PgPool, Postgres, QueryBuilder, types::Json};
 
 use crate::{
     domain::destination::{
@@ -30,6 +30,47 @@ pub trait DestinationRepository: Send + Sync + Debug {
         destination_id: uuid::Uuid,
         tenant_id: uuid::Uuid,
     ) -> ApiResult<Option<Destination>>;
+}
+
+#[derive(sqlx::FromRow)]
+struct DestinationRow {
+    pub id: uuid::Uuid,
+    pub name: String,
+    pub description: Option<String>,
+    pub kind: DestinationType,
+    pub destination_url: String,
+    pub is_active: bool,
+    pub delivery_timeout_seconds: i32,
+    pub tenant_id: uuid::Uuid,
+    pub max_attempts: i32,
+    pub retry_delay_ms: i32,
+    pub created_by: String,
+    pub last_updated_by: String,
+    pub headers: Json<HashMap<String, String>>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<DestinationRow> for Destination {
+    fn from(row: DestinationRow) -> Self {
+        Self {
+            id: row.id,
+            name: row.name,
+            description: row.description,
+            kind: row.kind,
+            destination_url: row.destination_url,
+            is_active: row.is_active,
+            delivery_timeout_seconds: row.delivery_timeout_seconds,
+            tenant_id: row.tenant_id,
+            max_attempts: row.max_attempts,
+            retry_delay_ms: row.retry_delay_ms,
+            created_by: row.created_by,
+            last_updated_by: row.last_updated_by,
+            headers: row.headers.0,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -78,15 +119,15 @@ impl DestinationRepository for DatabaseDestinationRepository {
     async fn create(&self, destination: NewDestination) -> ApiResult<Destination> {
         let mut tx = self.db_conn.begin().await?;
         let created = sqlx::query_as!(
-            Destination,
+            DestinationRow,
             r#"INSERT INTO destinations
                 (name, kind, description, destination_url, delivery_timeout_seconds,
-                max_attempts, retry_delay_ms,
+                max_attempts, retry_delay_ms, headers,
                  tenant_id, created_by, last_updated_by)
-            VALUES ($1, $2::destination_kind, $3, $4, $5, $6, $7, $8, $9, $9)
+            VALUES ($1, $2::destination_kind, $3, $4, $5, $6, $7, $8, $9, $10, $10)
             RETURNING id, name, kind as "kind: DestinationType", description,
                 destination_url, delivery_timeout_seconds, is_active, tenant_id,
-                max_attempts, retry_delay_ms,
+                max_attempts, retry_delay_ms, headers as "headers: _",
                 created_by, last_updated_by, created_at, updated_at
             "#,
             destination.name,
@@ -96,6 +137,7 @@ impl DestinationRepository for DatabaseDestinationRepository {
             destination.delivery_timeout_seconds,
             destination.max_attempts,
             destination.retry_delay_ms,
+            Json(&destination.headers) as _,
             destination.tenant_id,
             destination.created_by,
         )
@@ -104,7 +146,7 @@ impl DestinationRepository for DatabaseDestinationRepository {
         let event = NewOutboxEvent::tenant_projection_refresh(destination.tenant_id);
         outbox_store::insert(&mut tx, &event).await?;
         tx.commit().await?;
-        Ok(created)
+        Ok(created.into())
     }
 
     async fn get_by_id(
@@ -113,9 +155,9 @@ impl DestinationRepository for DatabaseDestinationRepository {
         tenant_id: uuid::Uuid,
     ) -> ApiResult<Option<Destination>> {
         let destination = sqlx::query_as!(
-            Destination,
+            DestinationRow,
             r#"SELECT id, name, kind as "kind: DestinationType", description,
-                max_attempts, retry_delay_ms,
+                max_attempts, retry_delay_ms, headers as "headers: _",
                 destination_url, delivery_timeout_seconds, is_active, tenant_id,
                 created_by, last_updated_by, created_at, updated_at
             FROM destinations
@@ -126,7 +168,7 @@ impl DestinationRepository for DatabaseDestinationRepository {
         )
         .fetch_optional(&self.db_conn)
         .await?;
-        Ok(destination)
+        Ok(destination.map(|i| i.into()))
     }
 
     async fn list(
@@ -145,7 +187,7 @@ impl DestinationRepository for DatabaseDestinationRepository {
 
         let mut data_qb: QueryBuilder<Postgres> = QueryBuilder::new(
             "SELECT id, name, kind, description, destination_url, \
-            max_attempts, retry_delay_ms, \
+            max_attempts, retry_delay_ms, headers, \
              delivery_timeout_seconds, is_active, tenant_id, created_by, \
              last_updated_by, created_at, updated_at \
              FROM destinations",
@@ -157,12 +199,12 @@ impl DestinationRepository for DatabaseDestinationRepository {
         data_qb.push_bind(pagination.get_offset() as i64);
 
         let rows = data_qb
-            .build_query_as::<Destination>()
+            .build_query_as::<DestinationRow>()
             .fetch_all(&self.db_conn)
             .await?;
 
         Ok(PaginatedList {
-            list: rows,
+            list: rows.into_iter().map(|i| i.into()).collect(),
             page_info: PageInfo {
                 page_no: pagination.get_page_no(),
                 page_size: pagination.get_page_size(),
@@ -174,16 +216,16 @@ impl DestinationRepository for DatabaseDestinationRepository {
     async fn update(&self, destination: Destination) -> ApiResult<Destination> {
         let mut tx = self.db_conn.begin().await?;
         let updated = sqlx::query_as!(
-            Destination,
+            DestinationRow,
             r#"UPDATE destinations
             SET name = $1, description = $2, kind = $3::destination_kind,
                 destination_url = $4, is_active = $5, delivery_timeout_seconds = $6,
-                max_attempts = $7, retry_delay_ms= $8,
-                last_updated_by = $9, updated_at = now()
-            WHERE id = $10 AND tenant_id = $11
+                max_attempts = $7, retry_delay_ms = $8, headers = $9,
+                last_updated_by = $10, updated_at = now()
+            WHERE id = $11 AND tenant_id = $12
             RETURNING id, name, kind as "kind: DestinationType", description,
                 destination_url, delivery_timeout_seconds, is_active, tenant_id,
-                retry_delay_ms, max_attempts,
+                retry_delay_ms, max_attempts, headers as "headers: _",
                 created_by, last_updated_by, created_at, updated_at
             "#,
             destination.name,
@@ -194,6 +236,7 @@ impl DestinationRepository for DatabaseDestinationRepository {
             destination.delivery_timeout_seconds,
             destination.max_attempts,
             destination.retry_delay_ms,
+            Json(&destination.headers) as _,
             destination.last_updated_by,
             destination.id,
             destination.tenant_id,
@@ -203,6 +246,6 @@ impl DestinationRepository for DatabaseDestinationRepository {
         let event = NewOutboxEvent::tenant_projection_refresh(destination.tenant_id);
         outbox_store::insert(&mut tx, &event).await?;
         tx.commit().await?;
-        Ok(updated)
+        Ok(updated.into())
     }
 }

@@ -27,6 +27,7 @@ app.get('/', (req, res) => {
 });
 
 app.post('/', (req, res) => {
+    console.log(req.headers);
     // Increment counters on every POST request
     state.perSecond++;
     state.perMinute++;

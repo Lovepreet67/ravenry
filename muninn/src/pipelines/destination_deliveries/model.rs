@@ -51,6 +51,7 @@ mod tests {
                     max_attempts: 10,
                     retry_delay_ms: 2000,
                     version: "v1".into(),
+                    headers: None,
                 },
             }),
             curr_attempt: None,

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO destinations\n                (name, kind, description, destination_url, delivery_timeout_seconds,\n                max_attempts, retry_delay_ms,\n                 tenant_id, created_by, last_updated_by)\n            VALUES ($1, $2::destination_kind, $3, $4, $5, $6, $7, $8, $9, $9)\n            RETURNING id, name, kind as \"kind: DestinationType\", description,\n                destination_url, delivery_timeout_seconds, is_active, tenant_id,\n                max_attempts, retry_delay_ms,\n                created_by, last_updated_by, created_at, updated_at\n            ",
+  "query": "INSERT INTO destinations\n                (name, kind, description, destination_url, delivery_timeout_seconds,\n                max_attempts, retry_delay_ms, headers,\n                 tenant_id, created_by, last_updated_by)\n            VALUES ($1, $2::destination_kind, $3, $4, $5, $6, $7, $8, $9, $10, $10)\n            RETURNING id, name, kind as \"kind: DestinationType\", description,\n                destination_url, delivery_timeout_seconds, is_active, tenant_id,\n                max_attempts, retry_delay_ms, headers as \"headers: _\",\n                created_by, last_updated_by, created_at, updated_at\n            ",
   "describe": {
     "columns": [
       {
@@ -64,21 +64,26 @@
       },
       {
         "ordinal": 10,
+        "name": "headers: _",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 11,
         "name": "created_by",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "last_updated_by",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "updated_at",
         "type_info": "Timestamptz"
       }
@@ -101,6 +106,7 @@
         "Int4",
         "Int4",
         "Int4",
+        "Jsonb",
         "Uuid",
         "Varchar"
       ]
@@ -119,8 +125,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "4c771550cabca6fe190a585c37389d1c66563c73d46585ba1464410567da5654"
+  "hash": "89a43b7f1ac487ffaace603941433d688db7526894a3541a91f7a405413c4009"
 }

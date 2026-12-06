@@ -1,4 +1,13 @@
-import { useForm } from "react-hook-form";
+import { useEffect, useState } from "react";
+import { z } from "zod";
+import {
+  useForm,
+  type FieldValues,
+  type Path,
+  type PathValue,
+  type UseFormRegister,
+  type UseFormSetValue,
+} from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
 import {
@@ -26,6 +35,12 @@ interface EditProps extends CommonProps {
 
 type Props = CreateProps | EditProps;
 
+interface HeaderRow {
+  id: string;
+  key: string;
+  value: string;
+}
+
 const inputClass =
   "w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary";
 
@@ -33,6 +48,137 @@ function FieldError({ message }: { message?: string }) {
   if (!message) return null;
 
   return <p className="text-sm text-red-400">{message}</p>;
+}
+
+function toRows(headers: Record<string, string> = {}): HeaderRow[] {
+  return Object.entries(headers).map(([key, value], index) => ({
+    id: `init-${index}-${key}`,
+    key,
+    value,
+  }));
+}
+
+function toRecord(rows: HeaderRow[]): Record<string, string> {
+  const record: Record<string, string> = {};
+  for (const row of rows) {
+    const trimmedKey = row.key.trim();
+    if (!trimmedKey) continue;
+    record[trimmedKey] = row.value;
+  }
+  return record;
+}
+
+interface HeadersEditorProps<TFormValues extends FieldValues> {
+  initialHeaders?: Record<string, string>;
+  register: UseFormRegister<TFormValues>;
+  setValue: UseFormSetValue<TFormValues>;
+  errorMessage?: string;
+}
+
+function HeadersEditor<TFormValues extends FieldValues>({
+  initialHeaders,
+  register,
+  setValue,
+  errorMessage,
+}: HeadersEditorProps<TFormValues>) {
+  const [rows, setRows] = useState<HeaderRow[]>(() => toRows(initialHeaders));
+  const [nextId, setNextId] = useState<number>(
+    () => Object.keys(initialHeaders ?? {}).length + 1
+  );
+
+  const headersPath = "headers" as Path<TFormValues>;
+
+  useEffect(() => {
+    register(headersPath);
+  }, [register, headersPath]);
+
+  // Initialize rows from initialHeaders once. Do not resync them on every
+  // parent render: doing so can restore headers that the user just removed.
+
+  function commitRows(updatedRows: HeaderRow[]) {
+    console.log(updatedRows)
+    setRows(updatedRows);
+    setValue(
+      headersPath,
+      toRecord(updatedRows) as PathValue<TFormValues, Path<TFormValues>>,
+      { shouldDirty: true, shouldTouch: true, shouldValidate: true }
+    );
+  }
+
+  function handleAddRow() {
+    commitRows([...rows, { id: `row-${nextId}`, key: "", value: "" }]);
+    setNextId((prev) => prev + 1);
+  }
+
+  function handleRowChange(
+    id: string,
+    field: "key" | "value",
+    nextValue: string
+  ) {
+    const updatedRows = rows.map((row) =>
+      row.id === id ? { ...row, [field]: nextValue } : row
+    );
+    commitRows(updatedRows);
+  }
+
+  function handleRemoveRow(id: string) {
+    console.log("removing id");
+    commitRows(rows.filter((row) => row.id !== id));
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <label className="text-sm font-medium">Custom Headers</label>
+        <button
+          type="button"
+          onClick={handleAddRow}
+          className="rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+        >
+          + Add header
+        </button>
+      </div>
+
+      {rows.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          No custom headers configured. Defaults to an empty object.
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {rows.map((row) => (
+            <div key={row.id} className="flex items-center gap-2">
+              <input
+                type="text"
+                value={row.key}
+                onChange={(e) => handleRowChange(row.id, "key", e.target.value)}
+                placeholder="Header name (e.g. Authorization)"
+                className={inputClass}
+              />
+              <input
+                type="text"
+                value={row.value}
+                onChange={(e) =>
+                  handleRowChange(row.id, "value", e.target.value)
+                }
+                placeholder="Header value"
+                className={inputClass}
+              />
+              <button
+                type="button"
+                onClick={() => handleRemoveRow(row.id)}
+                className="rounded-lg border border-border px-3 py-2.5 text-xs text-red-400 hover:bg-muted"
+                aria-label="Remove header"
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <FieldError message={errorMessage} />
+    </div>
+  );
 }
 
 export function DestinationForm(props: Props) {
@@ -47,8 +193,13 @@ function CreateForm({ onSubmit, isSubmitting, serverError }: CreateProps) {
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors },
-  } = useForm<CreateDestinationFormValues>({
+  } = useForm<
+    z.input<typeof createDestinationSchema>,
+    unknown,
+    CreateDestinationFormValues
+  >({
     resolver: zodResolver(createDestinationSchema),
     defaultValues: {
       name: "",
@@ -58,6 +209,7 @@ function CreateForm({ onSubmit, isSubmitting, serverError }: CreateProps) {
       delivery_timeout_seconds: 30,
       retry_delay_ms: 200,
       max_attempts: 2,
+      headers: {},
     },
   });
 
@@ -108,10 +260,7 @@ function CreateForm({ onSubmit, isSubmitting, serverError }: CreateProps) {
       </div>
 
       <div className="space-y-2">
-        <label
-          htmlFor="max_attempts"
-          className="text-sm font-medium"
-        >
+        <label htmlFor="max_attempts" className="text-sm font-medium">
           Max Attempts
         </label>
         <input
@@ -123,11 +272,9 @@ function CreateForm({ onSubmit, isSubmitting, serverError }: CreateProps) {
         />
         <FieldError message={errors.max_attempts?.message} />
       </div>
+
       <div className="space-y-2">
-        <label
-          htmlFor="retry_delay_ms"
-          className="text-sm font-medium"
-        >
+        <label htmlFor="retry_delay_ms" className="text-sm font-medium">
           Retry Delay (milliseconds)
         </label>
         <input
@@ -138,6 +285,7 @@ function CreateForm({ onSubmit, isSubmitting, serverError }: CreateProps) {
         />
         <FieldError message={errors.retry_delay_ms?.message} />
       </div>
+
       <div className="space-y-2">
         <label
           htmlFor="delivery_timeout_seconds"
@@ -154,6 +302,13 @@ function CreateForm({ onSubmit, isSubmitting, serverError }: CreateProps) {
         />
         <FieldError message={errors.delivery_timeout_seconds?.message} />
       </div>
+
+      <HeadersEditor
+        initialHeaders={{}}
+        register={register}
+        setValue={setValue}
+        errorMessage={errors.headers?.message as string | undefined}
+      />
 
       {serverError && (
         <p role="alert" className="text-sm text-red-400">
@@ -183,10 +338,18 @@ function EditForm({
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors },
-  } = useForm<UpdateDestinationFormValues>({
+  } = useForm<
+    z.input<typeof updateDestinationSchema>,
+    unknown,
+    UpdateDestinationFormValues
+  >({
     resolver: zodResolver(updateDestinationSchema),
-    defaultValues: initialValues,
+    defaultValues: {
+      ...initialValues,
+      headers: initialValues.headers ?? {},
+    },
   });
 
   return (
@@ -237,11 +400,9 @@ function EditForm({
         />
         <FieldError message={errors.delivery_timeout_seconds?.message} />
       </div>
+
       <div className="space-y-2">
-        <label
-          htmlFor="max_attempts"
-          className="text-sm font-medium"
-        >
+        <label htmlFor="max_attempts" className="text-sm font-medium">
           Max Attempts
         </label>
         <input
@@ -253,11 +414,9 @@ function EditForm({
         />
         <FieldError message={errors.max_attempts?.message} />
       </div>
+
       <div className="space-y-2">
-        <label
-          htmlFor="retry_delay_ms"
-          className="text-sm font-medium"
-        >
+        <label htmlFor="retry_delay_ms" className="text-sm font-medium">
           Retry Delay (milliseconds)
         </label>
         <input
@@ -268,6 +427,13 @@ function EditForm({
         />
         <FieldError message={errors.retry_delay_ms?.message} />
       </div>
+
+      <HeadersEditor
+        initialHeaders={initialValues.headers}
+        register={register}
+        setValue={setValue}
+        errorMessage={errors.headers?.message as string | undefined}
+      />
 
       <label className="flex items-center gap-3 text-sm">
         <input

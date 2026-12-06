@@ -9,6 +9,7 @@ export interface Destination {
   delivery_timeout_seconds: number;
   max_attempts: number;
   retry_delay_ms: number;
+  headers: Record<string, string>;
   created_by: string;
   last_updated_by: string;
   created_at: string;
@@ -23,6 +24,7 @@ export interface CreateDestinationInput {
   delivery_timeout_seconds: number;
   max_attempts: number;
   retry_delay_ms: number;
+  headers: Record<string, string>;
 }
 
 export interface UpdateDestinationInput {
@@ -34,6 +36,7 @@ export interface UpdateDestinationInput {
   delivery_timeout_seconds?: number;
   max_attempts?: number;
   retry_delay_ms?: number;
+  headers?: Record<string, string>;
 }
 
 export interface DestinationFilters {

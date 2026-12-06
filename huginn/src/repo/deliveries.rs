@@ -71,7 +71,7 @@ impl DeliveryRepository for PgDeliveryRepository {
         page: &PageRequest,
     ) -> RepoResult<Page<Delivery>> {
         let mut qb = QueryBuilder::<Postgres>::new(format!(
-            "SELECT {COLUMNS} FROM deliveries left join delivery_attempts as da on delivery_attempts.delivery_id = delivery.delivery_id WHERE tenant_id = "
+            "SELECT {COLUMNS} FROM deliveries as d left join delivery_attempts as da on da.delivery_id = d.delivery_id WHERE tenant_id = "
         ));
         qb.push_bind(scope.tenant_id());
 

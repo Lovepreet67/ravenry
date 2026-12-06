@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::Utc;
 use serde::Serialize;
 use sqlx::prelude::FromRow;
@@ -13,6 +15,7 @@ pub struct NewDestination {
     pub max_attempts: i32,
     pub retry_delay_ms: i32,
     pub tenant_id: uuid::Uuid,
+    pub headers: HashMap<String, String>,
     pub created_by: String,
 }
 
@@ -30,6 +33,8 @@ pub struct Destination {
     pub retry_delay_ms: i32,
     pub created_by: String,
     pub last_updated_by: String,
+    #[sqlx(json)]
+    pub headers: HashMap<String, String>,
     pub created_at: chrono::DateTime<Utc>,
     pub updated_at: chrono::DateTime<Utc>,
 }
