@@ -100,7 +100,7 @@ impl DeliveryRepository for PgDeliveryRepository {
                 .push_bind(c.id)
                 .push(")");
         }
-
+        qb.push(" group by d.delivery_id");
         qb.push(" ORDER BY created_at DESC, delivery_id DESC LIMIT ")
             .push_bind(page.fetch_limit());
 
