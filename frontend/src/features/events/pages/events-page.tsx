@@ -10,6 +10,9 @@ import {
   Clock,
   RefreshCw,
   RotateCw,
+  Filter,
+  RotateCcw,
+  Search,
 } from "lucide-react";
 
 import {
@@ -22,10 +25,12 @@ import {
 import type {
   Delivery,
   DeliveryAttempt,
+  EventFilters,
   EventItem,
   RetryDeliveryCommand,
 } from "@/features/events/types";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { listTopics } from "@/features/topics/api";
 
 const PAGE_SIZE = 10;
 
@@ -36,6 +41,17 @@ function formatDate(value: string) {
 function shortId(value: string) {
   return `${value.slice(0, 8)}…`;
 }
+
+function toRFC3339(value: string): string | undefined {
+  if (!value) return undefined;
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return undefined;
+
+  return date.toISOString();
+}
+
 
 function StatusBadge({ status }: { status: string }) {
   const normalized = status.toLowerCase();
@@ -505,18 +521,102 @@ function EventRow({
   );
 }
 
+interface EventFilterForm {
+  topic_id: string;
+  topic_path: string;
+  from: string;
+  to: string;
+}
+
+const INITIAL_FILTERS: EventFilterForm = {
+  topic_id: "",
+  topic_path: "",
+  from: "",
+  to: "",
+};
+
 export function EventsPage({ tenantId }: { tenantId: string }) {
   const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
   const [expandedDeliveryId, setExpandedDeliveryId] = useState<string | null>(
     null,
   );
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [cursorHistory, setCursorHistory] = useState<(string | null)[]>([null]);
 
-  const eventsQuery = useQuery({
-    queryKey: ["tenant-events", tenantId, cursor],
-    queryFn: () => listEvents(tenantId, { limit: PAGE_SIZE, cursor }),
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [cursorHistory, setCursorHistory] = useState<(string | null)[]>([
+    null,
+  ]);
+
+  // Filter state
+  const [draftFilters, setDraftFilters] =
+    useState<EventFilterForm>(INITIAL_FILTERS);
+
+  const [appliedFilters, setAppliedFilters] = useState<EventFilters>({});
+
+  // Fetch topics for the dropdown
+  const topicsQuery = useQuery({
+    queryKey: ["tenant-topics", tenantId],
+    queryFn: () =>
+      listTopics(tenantId, {
+        page_no: 1,
+        page_size: 100,
+      }),
   });
+
+  // Fetch events with filters and cursor pagination
+  const eventsQuery = useQuery({
+    queryKey: ["tenant-events", tenantId, cursor, appliedFilters],
+    queryFn: () =>
+      listEvents(tenantId, {
+        limit: PAGE_SIZE,
+        cursor,
+        ...appliedFilters,
+      }),
+  });
+
+  function applyFilters() {
+    const filters: EventFilters = {
+      ...(draftFilters.topic_id && {
+        topic_id: draftFilters.topic_id,
+      }),
+      ...(draftFilters.topic_path.trim() && {
+        topic_path: draftFilters.topic_path.trim(),
+      }),
+      ...(draftFilters.from && {
+        from: toRFC3339(draftFilters.from),
+      }),
+      ...(draftFilters.to && {
+        to: toRFC3339(draftFilters.to),
+      }),
+    };
+
+    if (
+      filters.from &&
+      filters.to &&
+      new Date(filters.from) >= new Date(filters.to)
+    ) {
+      return;
+    }
+
+    setAppliedFilters(filters);
+
+    // Reset pagination when filters change
+    setCursor(null);
+    setCursorHistory([null]);
+
+    setExpandedEventId(null);
+    setExpandedDeliveryId(null);
+  }
+
+  function clearFilters() {
+    setDraftFilters(INITIAL_FILTERS);
+    setAppliedFilters({});
+
+    setCursor(null);
+    setCursorHistory([null]);
+
+    setExpandedEventId(null);
+    setExpandedDeliveryId(null);
+  }
 
   function goNext() {
     const nextCursor = eventsQuery.data?.next_cursor;
@@ -524,6 +624,7 @@ export function EventsPage({ tenantId }: { tenantId: string }) {
 
     setCursorHistory((history) => [...history, nextCursor]);
     setCursor(nextCursor);
+
     setExpandedEventId(null);
     setExpandedDeliveryId(null);
   }
@@ -532,8 +633,10 @@ export function EventsPage({ tenantId }: { tenantId: string }) {
     if (cursorHistory.length <= 1) return;
 
     const history = cursorHistory.slice(0, -1);
+
     setCursorHistory(history);
     setCursor(history[history.length - 1]);
+
     setExpandedEventId(null);
     setExpandedDeliveryId(null);
   }
@@ -542,15 +645,23 @@ export function EventsPage({ tenantId }: { tenantId: string }) {
     void eventsQuery.refetch();
   }
 
+  const topics = topicsQuery.data?.list ?? [];
+
   return (
     <div className="mx-auto max-w-7xl space-y-6">
+
+      {/* Header */}
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-start gap-3">
           <div className="rounded-xl border border-border bg-card p-3">
             <Activity size={22} />
           </div>
+
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Events</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Events
+            </h1>
+
             <p className="mt-1 text-sm text-muted-foreground">
               Inspect tenant events, deliveries, and delivery attempts.
             </p>
@@ -568,6 +679,171 @@ export function EventsPage({ tenantId }: { tenantId: string }) {
         </button>
       </header>
 
+      {/* Filters */}
+      <div className="rounded-xl border border-border bg-card p-4 space-y-4">
+        <div className="flex items-center gap-2">
+          <Filter size={17} />
+          <h3 className="text-sm font-semibold">Filter Events</h3>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            applyFilters();
+          }}
+          className="space-y-4"
+        >
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+
+            {/* Topic */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="event-topic"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Topic
+              </label>
+
+              <select
+                id="event-topic"
+                value={draftFilters.topic_id}
+                onChange={(e) =>
+                  setDraftFilters((prev) => ({
+                    ...prev,
+                    topic_id: e.target.value,
+                  }))
+                }
+                disabled={topicsQuery.isPending || topicsQuery.isError}
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+              >
+                <option value="">
+                  {topicsQuery.isPending
+                    ? "Loading topics..."
+                    : "All topics"}
+                </option>
+
+                {topics.map((topic) => (
+                  <option
+                    key={topic.id}
+                    value={topic.id}
+                  >
+                    {topic.path}
+                  </option>
+                ))}
+              </select>
+
+              {topicsQuery.isError && (
+                <p className="text-xs text-destructive">
+                  Failed to load topics.
+                </p>
+              )}
+            </div>
+
+            {/* Topic Path */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="event-topic-path"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Topic Path
+              </label>
+
+              <input
+                id="event-topic-path"
+                type="text"
+                placeholder="e.g. orders.created"
+                value={draftFilters.topic_path}
+                onChange={(e) =>
+                  setDraftFilters((prev) => ({
+                    ...prev,
+                    topic_path: e.target.value,
+                  }))
+                }
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/30"
+              />
+            </div>
+
+            {/* From */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="event-from"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                From (inclusive)
+              </label>
+
+              <input
+                id="event-from"
+                type="datetime-local"
+                value={draftFilters.from}
+                onChange={(e) =>
+                  setDraftFilters((prev) => ({
+                    ...prev,
+                    from: e.target.value,
+                  }))
+                }
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/30"
+              />
+            </div>
+
+            {/* To */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="event-to"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                To (exclusive)
+              </label>
+
+              <input
+                id="event-to"
+                type="datetime-local"
+                value={draftFilters.to}
+                onChange={(e) =>
+                  setDraftFilters((prev) => ({
+                    ...prev,
+                    to: e.target.value,
+                  }))
+                }
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/30"
+              />
+            </div>
+          </div>
+
+          {/* Filter Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+            <p className="text-xs text-muted-foreground">
+              Filter events by topic and received date.
+            </p>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={clearFilters}
+                disabled={
+                  Object.keys(appliedFilters).length === 0 &&
+                  Object.values(draftFilters).every((v) => !v)
+                }
+                className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm hover:bg-background disabled:opacity-40"
+              >
+                <RotateCcw size={14} />
+                Clear
+              </button>
+
+              <button
+                type="submit"
+                disabled={eventsQuery.isFetching}
+                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              >
+                <Search size={14} />
+                Apply Filters
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      {/* Events */}
       {eventsQuery.isPending ? (
         <p className="py-12 text-center text-sm text-muted-foreground">
           Loading events...
@@ -577,6 +853,7 @@ export function EventsPage({ tenantId }: { tenantId: string }) {
           <p role="alert" className="text-sm text-red-400">
             {getApiErrorMessage(eventsQuery.error)}
           </p>
+
           <button
             type="button"
             onClick={refresh}
@@ -587,16 +864,34 @@ export function EventsPage({ tenantId }: { tenantId: string }) {
         </div>
       ) : eventsQuery.data.items.length === 0 ? (
         <div className="rounded-xl border border-border p-12 text-center">
-          <Activity size={28} className="mx-auto text-muted-foreground" />
+          <Activity
+            size={28}
+            className="mx-auto text-muted-foreground"
+          />
+
           <p className="mt-3 font-medium">No events found</p>
+
           <p className="mt-1 text-sm text-muted-foreground">
-            Events for this tenant will appear here.
+            Try adjusting your filters or clearing them to see more events.
           </p>
+
+          {Object.keys(appliedFilters).length > 0 && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="mt-4 text-sm text-primary hover:underline"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       ) : (
         <>
           <div className="flex items-center justify-between text-sm text-muted-foreground">
-            <span>Showing {eventsQuery.data.items.length} events</span>
+            <span>
+              Showing {eventsQuery.data.items.length} events
+            </span>
+
             {eventsQuery.isFetching && <span>Refreshing...</span>}
           </div>
 
@@ -623,11 +918,14 @@ export function EventsPage({ tenantId }: { tenantId: string }) {
             ))}
           </div>
 
+          {/* Pagination */}
           <div className="flex items-center justify-between border-t border-border pt-4">
             <button
               type="button"
               onClick={goPrevious}
-              disabled={cursorHistory.length <= 1 || eventsQuery.isFetching}
+              disabled={
+                cursorHistory.length <= 1 || eventsQuery.isFetching
+              }
               className="rounded-lg border border-border px-4 py-2 text-sm hover:bg-card disabled:opacity-40"
             >
               Previous
@@ -640,7 +938,10 @@ export function EventsPage({ tenantId }: { tenantId: string }) {
             <button
               type="button"
               onClick={goNext}
-              disabled={!eventsQuery.data.next_cursor || eventsQuery.isFetching}
+              disabled={
+                !eventsQuery.data.next_cursor ||
+                eventsQuery.isFetching
+              }
               className="rounded-lg border border-border px-4 py-2 text-sm hover:bg-card disabled:opacity-40"
             >
               Next

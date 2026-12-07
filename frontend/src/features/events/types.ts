@@ -2,6 +2,17 @@ export interface CursorPage<T> {
   items: T[];
   next_cursor: string | null;
 }
+export interface EventFilters {
+  topic_id?: string;
+  topic_path?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface EventListParams extends EventFilters {
+  cursor?: string | null;
+  limit?: number;
+}
 
 export interface EventItem {
   event_id: string;
