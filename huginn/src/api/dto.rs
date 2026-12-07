@@ -93,6 +93,10 @@ pub struct EventDetailDto {
     /// Omitted when the caller's role may not view payloads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payload: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw_payload: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     /// Lets the UI show "hidden for your role" rather than "no payload".
     pub payload_redacted: bool,
 }
@@ -101,9 +105,16 @@ impl EventDetailDto {
     /// The single place where payload redaction happens.
     pub fn from_domain(detail: EventDetail, scope: &TenantScope) -> Self {
         let visible = scope.can_view_payload();
+        let (payload, raw_payload) = if visible {
+            (detail.payload, detail.raw_payload)
+        } else {
+            (None, None)
+        };
         Self {
             summary: detail.summary.into(),
-            payload: visible.then_some(detail.payload),
+            payload,
+            raw_payload,
+            error: detail.error,
             payload_redacted: !visible,
         }
     }
@@ -152,19 +163,32 @@ pub struct DeliveryDto {
     pub event_id: Uuid,
     pub topic_id: Uuid,
     pub destination_id: Uuid,
+    pub error: Option<String>,
+    pub destination_config: Option<serde_json::Value>,
+    pub destination_config_redacted: bool,
     pub status: &'static str,
     pub current_attempt: i32,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
-impl From<Delivery> for DeliveryDto {
-    fn from(d: Delivery) -> Self {
+impl DeliveryDto {
+    /// The single place where payload redaction happens.
+    pub fn from_domain(d: Delivery, scope: &TenantScope) -> Self {
+        let config_visible = scope.can_view_destination_config();
+        let destination_config = if config_visible {
+            d.destination_config
+        } else {
+            None
+        };
         Self {
             delivery_id: d.delivery_id,
             event_id: d.event_id,
             topic_id: d.topic_id,
             destination_id: d.destination_id,
+            destination_config,
+            destination_config_redacted: !config_visible,
+            error: d.error,
             status: d.status.as_str(),
             current_attempt: d.current_attempt,
             created_at: d.created_at,
@@ -181,6 +205,8 @@ pub struct AttemptDto {
     pub status_code: Option<i32>,
     pub error: Option<String>,
     pub attempted_at: DateTime<Utc>,
+    pub raw_response: Option<serde_json::Value>,
+    pub next_attempt_at: Option<DateTime<Utc>>,
 }
 
 impl From<DeliveryAttempt> for AttemptDto {
@@ -193,6 +219,8 @@ impl From<DeliveryAttempt> for AttemptDto {
             status_code: a.status_code,
             error: a.error,
             attempted_at: a.attempted_at,
+            raw_response: a.raw_response,
+            next_attempt_at: a.next_attempt_at,
         }
     }
 }

@@ -26,6 +26,8 @@ struct AttemptRow {
     attempt_number: i32,
     success: bool,
     status_code: Option<i32>,
+    raw_response: Option<serde_json::Value>,
+    next_attempt_at: Option<DateTime<Utc>>,
     error: Option<String>,
     attempted_at: DateTime<Utc>,
     recorded_at: DateTime<Utc>,
@@ -40,6 +42,8 @@ impl From<AttemptRow> for DeliveryAttempt {
             success: r.success,
             status_code: r.status_code,
             error: r.error,
+            raw_response: r.raw_response,
+            next_attempt_at: r.next_attempt_at,
             attempted_at: r.attempted_at,
             recorded_at: r.recorded_at,
         }
@@ -59,7 +63,7 @@ impl AttemptRepository for PgAttemptRepository {
         let rows: Vec<AttemptRow> = sqlx::query_as(
             r#"
             SELECT a.attempt_id, a.delivery_id, a.attempt_number, a.success,
-                   a.status_code, a.error, a.attempted_at, a.recorded_at
+                   a.status_code, a.error, a.attempted_at, a.recorded_at, a.raw_response, a.next_attempt_at
               FROM delivery_attempts a
               JOIN deliveries d ON d.delivery_id = a.delivery_id
              WHERE d.tenant_id = $1

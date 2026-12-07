@@ -42,7 +42,9 @@ async fn list_deliveries(
     let (filter, page) = query.into_parts()?;
 
     let result = state.deliveries.list(&scope, &filter, &page).await?;
-    Ok(Json(ListResponse::from_page(result, DeliveryDto::from)))
+    Ok(Json(ListResponse::from_page(result, |d| {
+        DeliveryDto::from_domain(d, &scope)
+    })))
 }
 
 async fn get_delivery_by_id(
@@ -84,7 +86,9 @@ async fn list_event_deliveries(
     filter.event_id = Some(event_id);
 
     let result = state.deliveries.list(&scope, &filter, &page).await?;
-    Ok(Json(ListResponse::from_page(result, DeliveryDto::from)))
+    Ok(Json(ListResponse::from_page(result, |d| {
+        DeliveryDto::from_domain(d, &scope)
+    })))
 }
 
 #[derive(Debug, Serialize)]
@@ -115,7 +119,7 @@ async fn delivery_attempts(
         .await?;
 
     Ok(Json(AttemptHistoryDto {
-        delivery: delivery.into(),
+        delivery: DeliveryDto::from_domain(delivery, &scope),
         attempts: attempts.into_iter().map(AttemptDto::from).collect(),
     }))
 }

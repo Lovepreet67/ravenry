@@ -45,7 +45,9 @@ impl From<SummaryRow> for EventSummary {
 struct DetailRow {
     #[sqlx(flatten)]
     summary: SummaryRow,
-    payload: serde_json::Value,
+    payload: Option<serde_json::Value>,
+    raw_payload: Option<String>,
+    error: Option<String>,
 }
 
 #[async_trait]
@@ -102,7 +104,7 @@ impl EventRepository for PgEventRepository {
 
     async fn get(&self, scope: &TenantScope, event_id: Uuid) -> RepoResult<Option<EventDetail>> {
         let row: Option<DetailRow> = sqlx::query_as(
-            "SELECT event_id, topic_id, topic_path, schema_version, received_at, payload \
+            "SELECT event_id, topic_id, topic_path, schema_version, received_at, payload, raw_payload, error \
              FROM events WHERE tenant_id = $1 AND event_id = $2",
         )
         .bind(scope.tenant_id())
@@ -114,6 +116,8 @@ impl EventRepository for PgEventRepository {
         Ok(row.map(|r| EventDetail {
             summary: r.summary.into(),
             payload: r.payload,
+            raw_payload: r.raw_payload,
+            error: r.error,
         }))
     }
 }

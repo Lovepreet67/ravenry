@@ -38,6 +38,7 @@ pub struct Delivery {
     pub topic_id: Uuid,
     pub tenant_id: Uuid,
     pub destination_id: Uuid,
+    pub error: Option<String>,
     pub status: DeliveryStatus,
     pub current_attempt: i32,
     pub created_at: DateTime<Utc>,
