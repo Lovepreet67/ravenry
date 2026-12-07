@@ -14,6 +14,7 @@ import {
 
 import {
   listEvents,
+  getEvent,
   listDeliveries,
   listDeliveryAttempts,
   retryDelivery,
@@ -109,18 +110,32 @@ function AttemptsPanel({
             </span>
           </div>
 
-          <div className="mt-3 flex flex-wrap gap-4 text-sm">
+          <div className="mt-3 flex items-center justify-between gap-4 text-sm">
             <span className="text-muted-foreground">
               HTTP status:{" "}
               <span className="font-medium text-foreground">
                 {attempt.status_code ?? "—"}
               </span>
             </span>
+
+            {attempt.next_attempt_at && (
+              <span className="text-right text-muted-foreground">
+                Next retry at:{" "}
+                <span className="font-medium text-foreground">
+                  {attempt.next_attempt_at}
+                </span>
+              </span>
+            )}
           </div>
 
           {attempt.error && (
             <pre className="mt-3 overflow-x-auto whitespace-pre-wrap rounded-md bg-card p-3 text-xs text-red-300">
               {attempt.error}
+            </pre>
+          )}
+          {attempt.raw_response && (
+            <pre className="mt-2 max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all">
+              {JSON.stringify(attempt.raw_response, null, 2)}
             </pre>
           )}
         </div>
@@ -230,27 +245,75 @@ function DeliveryRow({
           </span>
         </div>
       </div>
-
       {expanded && (
-        <div className="border-t border-border bg-background/50">
+        <>
           <div className="grid gap-3 p-4 text-xs sm:grid-cols-2">
             <div>
               <p className="text-muted-foreground">Delivery ID</p>
               <p className="mt-1 break-all font-mono">{delivery.delivery_id}</p>
             </div>
+
             <div>
               <p className="text-muted-foreground">Destination ID</p>
-              <p className="mt-1 break-all font-mono">
-                {delivery.destination_id}
-              </p>
+              <p className="mt-1 break-all font-mono">{delivery.destination_id}</p>
             </div>
+
             <div>
               <p className="text-muted-foreground">Event ID</p>
               <p className="mt-1 break-all font-mono">{delivery.event_id}</p>
             </div>
+
+            <div>
+              <p className="text-muted-foreground">Topic ID</p>
+              <p className="mt-1 break-all font-mono">{delivery.topic_id}</p>
+            </div>
+
+            <div>
+              <p className="text-muted-foreground">Status</p>
+              <p className="mt-1 font-medium">{delivery.status}</p>
+            </div>
+
+            <div>
+              <p className="text-muted-foreground">Current Attempt</p>
+              <p className="mt-1 font-mono">{delivery.current_attempt}</p>
+            </div>
+
             <div>
               <p className="text-muted-foreground">Created</p>
               <p className="mt-1">{formatDate(delivery.created_at)}</p>
+            </div>
+
+            <div>
+              <p className="text-muted-foreground">Last Updated</p>
+              <p className="mt-1">{formatDate(delivery.updated_at)}</p>
+            </div>
+
+            {delivery.error && (
+              <div className="sm:col-span-2">
+                <p className="text-muted-foreground">Error</p>
+                <p className="mt-1 whitespace-pre-wrap break-all font-mono text-destructive">
+                  {delivery.error}
+                </p>
+              </div>
+            )}
+
+            <div className="sm:col-span-2">
+              <p className="text-muted-foreground">Destination Configuration</p>
+
+              {delivery.destination_config_redacted ? (
+                <div className="mt-2 rounded-md border border-yellow-500/20 bg-yellow-500/5 p-3">
+                  <p className="text-muted-foreground">
+                    Destination configuration has been redacted because you don't have
+                    permission to view it.
+                  </p>
+                </div>
+              ) : delivery.destination_config ? (
+                <pre className="mt-2 max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all">
+                  {JSON.stringify(delivery.destination_config, null, 2)}
+                </pre>
+              ) : (
+                <p className="mt-1 text-muted-foreground">No destination configuration available.</p>
+              )}
             </div>
           </div>
 
@@ -259,12 +322,13 @@ function DeliveryRow({
               <Clock size={15} />
               <h4 className="text-sm font-semibold">Delivery attempts</h4>
             </div>
+
             <AttemptsPanel
               tenantId={tenantId}
               deliveryId={delivery.delivery_id}
             />
           </div>
-        </div>
+        </>
       )}
     </div>
   );
@@ -290,6 +354,11 @@ function EventRow({
     queryFn: () =>
       listDeliveries(tenantId, event.event_id, { limit: PAGE_SIZE }),
     enabled: expanded,
+  });
+  const eventDetailQuery = useQuery({
+    queryKey: ["event-detail", tenantId, event.event_id],
+    queryFn: () => getEvent(tenantId, event.event_id),
+    enabled: expanded
   });
 
   return (
@@ -319,18 +388,84 @@ function EventRow({
       </button>
 
       {expanded && (
-        <div className="border-t border-border">
-          <div className="grid gap-2 bg-background/50 p-4 text-xs sm:grid-cols-2">
-            <div>
-              <p className="text-muted-foreground">Event ID</p>
-              <p className="mt-1 break-all font-mono">{event.event_id}</p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">Topic ID</p>
-              <p className="mt-1 break-all font-mono">{event.topic_id}</p>
-            </div>
-          </div>
+        < div className="border-t border-border">
+          {eventDetailQuery.isPending ? (
+            <p className="px-4 pb-4 text-sm text-muted-foreground">
+              Loading eventDetails...
+            </p>
+          ) : eventDetailQuery.isError ? (
+            <p role="alert" className="px-4 pb-4 text-sm text-red-400">
+              {getApiErrorMessage(eventDetailQuery.error)}
+            </p>
+          ) : (
 
+            <div className="grid gap-3 bg-background/50 p-4 text-xs sm:grid-cols-2">
+              <div>
+                <p className="text-muted-foreground">Event ID</p>
+                <p className="mt-1 break-all font-mono">{event.event_id}</p>
+              </div>
+
+              <div>
+                <p className="text-muted-foreground">Topic ID</p>
+                <p className="mt-1 break-all font-mono">{event.topic_id}</p>
+              </div>
+
+              <div>
+                <p className="text-muted-foreground">Topic Path</p>
+                <p className="mt-1 break-all font-mono">{event.topic_path}</p>
+              </div>
+
+              <div>
+                <p className="text-muted-foreground">Schema Version</p>
+                <p className="mt-1 font-mono">{event.schema_version}</p>
+              </div>
+
+              <div>
+                <p className="text-muted-foreground">Received At</p>
+                <p className="mt-1 font-mono">
+                  {new Date(event.received_at).toLocaleString()}
+                </p>
+              </div>
+
+              {eventDetailQuery.data.error && (
+                <div className="sm:col-span-2">
+                  <p className="text-muted-foreground">Error</p>
+                  <p className="mt-1 whitespace-pre-wrap break-all font-mono text-destructive">
+                    {eventDetailQuery.data.error}
+                  </p>
+                </div>
+              )}
+
+              {eventDetailQuery.data.payload_redacted ? (
+                <div className="sm:col-span-2 rounded-md border border-yellow-500/20 bg-yellow-500/5 p-3">
+                  <p className="text-sm text-muted-foreground">
+                    Payload has been redacted because you don't have permission to view it.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {eventDetailQuery.data.payload && (
+                    <div className="sm:col-span-2">
+                      <p className="text-muted-foreground">Payload (JSON)</p>
+                      <pre className="mt-1 max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all">
+                        {JSON.stringify(eventDetailQuery.data.payload, null, 2)}
+                      </pre>
+                    </div>
+                  )}
+
+                  {eventDetailQuery.data.raw_payload && (
+                    <div className="sm:col-span-2">
+                      <p className="text-muted-foreground">Raw Payload</p>
+                      <pre className="mt-1 max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all">
+                        {eventDetailQuery.data.raw_payload}
+                      </pre>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+          )}
           <div className="border-t border-border">
             <div className="flex items-center gap-2 px-4 py-4">
               <Send size={15} />
@@ -364,8 +499,9 @@ function EventRow({
             )}
           </div>
         </div>
-      )}
-    </div>
+      )
+      }
+    </div >
   );
 }
 

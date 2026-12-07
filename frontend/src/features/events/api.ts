@@ -4,6 +4,7 @@ import {
   type CursorPage,
   type Delivery,
   type DeliveryAttemptsResponse,
+  type EventDetail,
   type EventItem,
   type RetryDeliveryCommand,
   type RetryDeliveryCommandResponse,
@@ -30,6 +31,16 @@ export async function listEvents(
     { params: toParams(params) },
   );
 
+  return response.data;
+}
+
+export async function getEvent(
+  tenantId:string,
+  eventId:string
+):Promise<EventDetail>{
+  const response = await apiClient.get<EventDetail>(
+    `/tenants/${tenantId}/events/${eventId}`,
+  );
   return response.data;
 }
 

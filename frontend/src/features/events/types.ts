@@ -10,6 +10,17 @@ export interface EventItem {
   schema_version: number;
   received_at: string;
 }
+export interface EventDetail{
+  event_id: string;
+  topic_id: string;
+  topic_path: string;
+  schema_version: number;
+  received_at: string;
+  payload?:Record<string, unknown>;
+  payload_redacted?:boolean,
+  raw_payload?:string,
+  error?:string,
+}
 
 export interface Delivery {
   delivery_id: string;
@@ -17,6 +28,9 @@ export interface Delivery {
   topic_id: string;
   destination_id: string;
   status: string;
+  error?:string;
+  destination_config?:Record<string, unknown>;
+  destination_config_redacted:boolean;
   current_attempt: number;
   created_at: string;
   updated_at: string;
@@ -29,6 +43,8 @@ export interface DeliveryAttempt {
   status_code: number | null;
   error: string | null;
   attempted_at: string;
+  next_attempt_at:string,
+  raw_response?:Record<string,unknown>,
 }
 
 export interface DeliveryAttemptsResponse {
