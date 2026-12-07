@@ -117,7 +117,7 @@ pub fn current_context_headers() -> HashMap<String, String> {
 /// creating a consumer span, before entering it.
 pub fn set_parent_from(span: &tracing::Span, carrier: &HashMap<String, String>) {
     let cx = global::get_text_map_propagator(|p| p.extract(carrier));
-    span.set_parent(cx);
+    let _ = span.set_parent(cx);
 }
 
 /// Axum middleware: one server span per request, parented to the caller's
@@ -144,7 +144,7 @@ pub async fn server_span(req: Request, next: Next) -> Response {
     );
 
     let parent = global::get_text_map_propagator(|p| p.extract(&HeaderExtractor(req.headers())));
-    span.set_parent(parent);
+    let _ = span.set_parent(parent);
 
     let res = next.run(req).instrument(span.clone()).await;
 

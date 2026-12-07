@@ -22,7 +22,7 @@ impl PgDeliveryRepository {
     }
 }
 
-const COLUMNS: &str = "d.delivery_id, event_id, topic_id,tenant_id, destination_id,raw_payload, destination_config_snapshot, status, \
+const COLUMNS: &str = "d.delivery_id, event_id, topic_id,tenant_id, destination_id,raw_payload, destination_config_snapshot, status, d.error, \
                        current_attempt, created_at, updated_at";
 
 #[derive(sqlx::FromRow)]
@@ -31,6 +31,7 @@ struct DeliveryRow {
     event_id: Uuid,
     topic_id: Uuid,
     tenant_id: Uuid,
+    error: Option<String>,
     destination_config_snapshot: Option<Value>,
     raw_payload: Option<String>,
     destination_id: Uuid,
@@ -53,6 +54,7 @@ impl TryFrom<DeliveryRow> for Delivery {
             destination_id: r.destination_id,
             tenant_id: r.tenant_id,
             status,
+            error: r.error,
             current_attempt: r.current_attempt,
             created_at: r.created_at,
             updated_at: r.updated_at,
@@ -71,7 +73,8 @@ impl DeliveryRepository for PgDeliveryRepository {
         page: &PageRequest,
     ) -> RepoResult<Page<Delivery>> {
         let mut qb = QueryBuilder::<Postgres>::new(format!(
-            "SELECT {COLUMNS} FROM deliveries left join delivery_attempts as da on delivery_attempts.delivery_id = delivery.delivery_id WHERE tenant_id = "
+            // TODO: We will send next_attempt at to this
+            "SELECT {COLUMNS} FROM deliveries as d left join delivery_attempts as da on da.delivery_id = d.delivery_id WHERE tenant_id = "
         ));
         qb.push_bind(scope.tenant_id());
 
@@ -97,7 +100,7 @@ impl DeliveryRepository for PgDeliveryRepository {
                 .push_bind(c.id)
                 .push(")");
         }
-
+        qb.push(" group by d.delivery_id");
         qb.push(" ORDER BY created_at DESC, delivery_id DESC LIMIT ")
             .push_bind(page.fetch_limit());
 
@@ -120,7 +123,7 @@ impl DeliveryRepository for PgDeliveryRepository {
 
     async fn get(&self, scope: &TenantScope, delivery_id: Uuid) -> RepoResult<Option<Delivery>> {
         let row: Option<DeliveryRow> = sqlx::query_as(&format!(
-            "SELECT {COLUMNS} FROM deliveries WHERE tenant_id = $1 AND delivery_id = $2"
+            "SELECT {COLUMNS} FROM deliveries d WHERE d.tenant_id = $1 AND d.delivery_id = $2"
         ))
         .bind(scope.tenant_id())
         .bind(delivery_id)

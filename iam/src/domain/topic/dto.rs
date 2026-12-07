@@ -33,8 +33,3 @@ pub struct UpdateTopicRequest {
 pub struct TopicFilter {
     pub name: Option<String>,
 }
-
-#[derive(Deserialize)]
-pub struct DestinationList {
-    destination_ids: Vec<uuid::Uuid>,
-}

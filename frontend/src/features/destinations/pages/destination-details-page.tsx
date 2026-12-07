@@ -52,6 +52,7 @@ export function DestinationDetailsPage() {
   }
 
   const destination = query.data;
+  const headerEntries = Object.entries(destination.headers ?? {});
 
   return (
     <div className="mx-auto max-w-5xl space-y-7">
@@ -73,10 +74,11 @@ export function DestinationDetailsPage() {
             Destination details and delivery configuration.
           </p>
           <span
-            className={`mt-3 inline-flex rounded-full border px-2.5 py-1 text-xs ${destination.is_active
-              ? "border-emerald-500/30 text-emerald-400"
-              : "border-border text-muted-foreground"
-              }`}
+            className={`mt-3 inline-flex rounded-full border px-2.5 py-1 text-xs ${
+              destination.is_active
+                ? "border-emerald-500/30 text-emerald-400"
+                : "border-border text-muted-foreground"
+            }`}
           >
             {destination.is_active ? "Active" : "Inactive"}
           </span>
@@ -146,6 +148,32 @@ export function DestinationDetailsPage() {
             </p>
           </div>
         </div>
+      </section>
+
+      <section className="space-y-4 rounded-xl border border-border bg-card p-6">
+        <h2 className="text-lg font-semibold">Custom headers</h2>
+
+        {headerEntries.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No custom headers configured.
+          </p>
+        ) : (
+          <div className="divide-y divide-border rounded-lg border border-border">
+            {headerEntries.map(([key, value]) => (
+              <div
+                key={key}
+                className="grid gap-2 px-4 py-3 text-sm sm:grid-cols-3"
+              >
+                <span className="break-all font-mono text-xs font-medium text-muted-foreground sm:text-sm">
+                  {key}
+                </span>
+                <span className="break-all font-mono text-xs sm:col-span-2 sm:text-sm">
+                  {value}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="space-y-5 rounded-xl border border-border bg-card p-6">

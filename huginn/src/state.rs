@@ -20,6 +20,7 @@ pub struct AppState {
     pub attempts: Arc<dyn AttemptRepository>,
 
     payload_roles: Arc<Vec<String>>,
+    destination_config_roles: Arc<Vec<String>>,
     pub ready: Arc<dyn Readiness>,
     // Added when written: pub iam: Arc<dyn IamClient>,
     //                     pub outbound: Arc<dyn OutboundClient>,
@@ -33,6 +34,7 @@ impl AppState {
         attempts: Arc<dyn AttemptRepository>,
         ready: Arc<dyn Readiness>,
         payload_roles: Vec<String>,
+        destination_config_roles: Vec<String>,
     ) -> Self {
         Self {
             jwt_verifier,
@@ -41,6 +43,7 @@ impl AppState {
             attempts,
             ready,
             payload_roles: Arc::new(payload_roles),
+            destination_config_roles: Arc::new(destination_config_roles),
         }
     }
 
@@ -48,6 +51,11 @@ impl AppState {
     /// from the route, and is authorized against the token's memberships.
     /// A caller with no membership in the tenant gets a 403.
     pub fn scope(&self, auth: &AuthContext, tenant_id: Uuid) -> Result<TenantScope, AuthError> {
-        TenantScope::authorize(auth, tenant_id, &self.payload_roles)
+        TenantScope::authorize(
+            auth,
+            tenant_id,
+            &self.payload_roles,
+            &self.destination_config_roles,
+        )
     }
 }

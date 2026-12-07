@@ -39,7 +39,7 @@ fn decode_and_validate(msg: &InboxMessage) -> Result<DeliveryOutcome, ProjectErr
 
     // chk_attempt_number would raise a DB error and sink the whole batch,
     // so reject it per-row here.
-    if o.attempt == 0 || o.attempt > i32::MAX as u32 {
+    if o.attempt == 0 || o.attempt > u64::MAX as u64 {
         return Err(ProjectError::Invalid(format!(
             "attempt {} out of range for delivery {}",
             o.attempt, o.delivery_id

@@ -1,6 +1,8 @@
+use iam_contracts::tenant::Tenant;
+
 use crate::domain::tenant::{
     dto::{CreateTenantRequest, TenantResponse},
-    model::{NewTenant, Tenant},
+    model::NewTenant,
 };
 
 impl From<Tenant> for TenantResponse {

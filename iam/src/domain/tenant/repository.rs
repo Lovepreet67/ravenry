@@ -2,13 +2,14 @@ use std::fmt::Debug;
 
 use crate::{
     domain::tenant::dto::TenantFilter,
-    domain::tenant::model::{NewTenant, Tenant},
+    domain::tenant::model::NewTenant,
     platform::outbox::{event::NewOutboxEvent, store as outbox_store},
     shared::{
         error::ApiResult,
         pagination::{PageInfo, PaginatedList, Pagination},
     },
 };
+use iam_contracts::tenant::Tenant;
 use sqlx::{PgPool, Postgres, QueryBuilder};
 use uuid::Uuid;
 
@@ -120,7 +121,6 @@ impl TenantRepository for DatabaseTenantRepository {
                 }
                 qb.push_bind(slug.clone());
                 qb.push("%");
-                where_used = true;
             }
         };
 

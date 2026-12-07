@@ -297,7 +297,7 @@ impl WorkerTask for StreamWorker {
                         Ok(v) => v,
                         Err(e) => {
                             let event_error = EventError::new(event.event_id, event.tenant_id, event.topic_id, 
-                              format!("Error while serializing delivery request for {}, error:{} ",ed.config.name, e.to_string()),
+                              format!("Error while serializing delivery request for {}, error:{} ",ed.name, e.to_string()),
                             );
                             event_errors.push(event_error);
                             continue;

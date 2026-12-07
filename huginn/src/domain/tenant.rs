@@ -10,6 +10,7 @@ use uuid::Uuid;
 pub struct TenantScope {
     tenant_id: Uuid,
     can_view_payload: bool,
+    can_view_destination_config: bool,
 }
 
 impl TenantScope {
@@ -20,6 +21,7 @@ impl TenantScope {
         auth: &AuthContext,
         tenant_id: Uuid,
         payload_roles: &[String],
+        destination_config_roles: &[String],
     ) -> Result<Self, AuthError> {
         auth.assert_tenant_access(tenant_id, None)?;
 
@@ -30,8 +32,18 @@ impl TenantScope {
                 .iter()
                 .any(|m| m.tenant_id == tenant_id && payload_roles.contains(&m.role_slug)),
         };
+        let can_view_destination_config = match auth {
+            AuthContext::Admin => true,
+            AuthContext::User(u) => u.memberships.iter().any(|m| {
+                m.tenant_id == tenant_id && destination_config_roles.contains(&m.role_slug)
+            }),
+        };
 
-        Ok(Self { tenant_id, can_view_payload })
+        Ok(Self {
+            tenant_id,
+            can_view_payload,
+            can_view_destination_config,
+        })
     }
 
     pub fn tenant_id(&self) -> Uuid {
@@ -40,5 +52,8 @@ impl TenantScope {
 
     pub fn can_view_payload(&self) -> bool {
         self.can_view_payload
+    }
+    pub fn can_view_destination_config(&self) -> bool {
+        self.can_view_destination_config
     }
 }

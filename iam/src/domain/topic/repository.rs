@@ -1,12 +1,10 @@
 use std::{fmt::Debug, println};
 
+use iam_contracts::topic::{DestinationLink, Topic};
 use sqlx::{PgPool, Postgres, QueryBuilder};
 
 use crate::{
-    domain::topic::{
-        dto::TopicFilter,
-        model::{DestinationLink, NewTopic, Topic},
-    },
+    domain::topic::{dto::TopicFilter, model::NewTopic},
     platform::outbox::{event::NewOutboxEvent, store as outbox_store},
     shared::{
         error::ApiResult,
@@ -22,6 +20,7 @@ pub trait TopicRepository: Send + Sync + Debug {
         filter: &TopicFilter,
         pagination: &Pagination,
     ) -> ApiResult<PaginatedList<Topic>>;
+    async fn list_all(&self, tenant_id: uuid::Uuid) -> ApiResult<Vec<Topic>>;
     async fn create(&self, topic: NewTopic) -> ApiResult<Topic>;
     async fn update(&self, topic: Topic) -> ApiResult<Topic>;
     async fn get_by_id(
@@ -155,6 +154,19 @@ impl TopicRepository for DatabaseTopicRepository {
                 total_rows,
             },
         })
+    }
+
+    async fn list_all(&self, tenant_id: uuid::Uuid) -> ApiResult<Vec<Topic>> {
+        let mut data_qb: QueryBuilder<Postgres> =
+            QueryBuilder::new("SELECT * FROM topics where tenant_id = ");
+        data_qb.push_bind(tenant_id);
+
+        let rows = data_qb
+            .build_query_as::<Topic>()
+            .fetch_all(&self.db_conn)
+            .await?;
+
+        Ok(rows)
     }
 
     async fn update(&self, topic: Topic) -> ApiResult<Topic> {

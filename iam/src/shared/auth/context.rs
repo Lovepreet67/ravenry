@@ -18,7 +18,7 @@ impl FromRequestParts<AppState> for AuthContext {
         if let Some(provided_admin_key) = parts.headers.get("X-Admin-API-Key") {
             let provided = provided_admin_key
                 .to_str()
-                .map_err(|e| ApiError::BadRequest("Invalid Admin Key Provided".into()))?;
+                .map_err(|_e| ApiError::BadRequest("Invalid Admin Key Provided".into()))?;
             if provided
                 .as_bytes()
                 .ct_eq(state.config.admin_api_key.as_bytes())

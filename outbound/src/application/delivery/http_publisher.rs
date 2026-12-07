@@ -1,5 +1,6 @@
-use std::time::Duration;
+use std::{str::FromStr, time::Duration};
 
+use axum::http::{HeaderMap, HeaderName, HeaderValue};
 use chrono::Utc;
 use iam_contracts::destination_delivery::{DeliveryOutcome, DeliveryRequest};
 use reqwest::Client;
@@ -60,16 +61,33 @@ impl HttpPublisher {
         &self,
         request: &DeliveryRequest,
         attempt_id: Uuid,
-        attempt: u32,
+        attempt: u64,
     ) -> DeliveryOutcome {
         let attempted_at = Utc::now();
 
         let destination = &request.destination_config;
+        let mut header_map = HeaderMap::new();
+        header_map.insert(
+            "Idempotency-Key",
+            HeaderValue::from_str(
+                request
+                    .delivery_id
+                    .hyphenated()
+                    .encode_lower(&mut Uuid::encode_buffer()),
+            )
+            .expect("UUID is always valid ASCII"),
+        );
+
+        for (h_key, h_val) in &request.destination_config.headers {
+            let h_name = HeaderName::from_str(h_key).expect("Always valid header");
+            let h_val = HeaderValue::from_str(h_val).expect("Always valid header value");
+            header_map.insert(h_name, h_val);
+        }
         let result = self
             .client
-            .post(&request.destination_config.config.url)
-            .timeout(Duration::from_secs(destination.config.timeout))
-            .header("Idempotency-Key", request.delivery_id.to_string())
+            .post(&request.destination_config.url)
+            .timeout(Duration::from_secs(destination.timeout))
+            .headers(header_map)
             .json(&request.payload)
             .send()
             .await;

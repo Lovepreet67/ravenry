@@ -1,5 +1,6 @@
-
 import { z } from "zod";
+
+const headersSchema = z.record(z.string(), z.string()).default({});
 
 export const createDestinationSchema = z.object({
   name: z.string().trim().min(1, "Name is required"),
@@ -17,6 +18,7 @@ export const createDestinationSchema = z.object({
     .number()
     .int("Max attempts must be a whole number")
     .min(1, "Attempts must be at least 1 second"),
+  headers: headersSchema,
 });
 
 export const updateDestinationSchema = z.object({
@@ -35,7 +37,7 @@ export const updateDestinationSchema = z.object({
     .int("Max attempts must be a whole number")
     .min(1, "Attempts must be at least 1 second"),
   is_active: z.boolean(),
-
+  headers: headersSchema,
 });
 
 export type CreateDestinationFormValues = z.infer<

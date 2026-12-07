@@ -21,7 +21,7 @@ service_name = "huginn"
 addr = "0.0.0.0:9091"
 
 [mimir.trace]
-enabled = true
+enabled = false
 environment = "production"
 endpoint = "http://otel-collector:4318"
 sample_ratio = 1.0

@@ -52,11 +52,13 @@ pub struct AccessConfig {
     /// Role slugs allowed to see event payloads. Everyone else with a
     /// membership sees metadata only. Admin always sees payloads.
     pub payload_roles: Vec<String>,
+    pub destination_config_roles: Vec<String>,
 }
 impl Default for AccessConfig {
     fn default() -> Self {
         Self {
             payload_roles: vec!["owner".into(), "admin".into()],
+            destination_config_roles: vec!["owner".into(), "admin".into()],
         }
     }
 }

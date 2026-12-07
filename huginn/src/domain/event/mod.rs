@@ -14,7 +14,9 @@ pub struct EventSummary {
 #[derive(Debug, Clone)]
 pub struct EventDetail {
     pub summary: EventSummary,
-    pub payload: serde_json::Value,
+    pub payload: Option<serde_json::Value>,
+    pub raw_payload: Option<String>,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]

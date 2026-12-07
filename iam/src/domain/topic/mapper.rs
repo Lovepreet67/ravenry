@@ -1,3 +1,5 @@
+use iam_contracts::topic::Topic;
+
 use crate::domain::topic::{dto, model};
 
 impl model::NewTopic {
@@ -12,8 +14,8 @@ impl model::NewTopic {
     }
 }
 
-impl From<model::Topic> for dto::Topic {
-    fn from(value: model::Topic) -> Self {
+impl From<Topic> for dto::Topic {
+    fn from(value: Topic) -> Self {
         Self {
             id: value.id,
             name: value.name,
@@ -29,21 +31,16 @@ impl From<model::Topic> for dto::Topic {
     }
 }
 
-impl model::Topic {
-    pub fn updated_destination(
-        mut existing: model::Topic,
-        update_req: dto::UpdateTopicRequest,
-    ) -> Self {
-        if let Some(name) = update_req.name {
-            existing.name = name;
-        }
-        if let Some(description) = update_req.description {
-            existing.description = Some(description);
-        }
-        if let Some(is_active) = update_req.is_active {
-            existing.is_active = is_active;
-        }
-
-        existing
+pub fn updated_topic(mut existing: Topic, update_req: dto::UpdateTopicRequest) -> Topic {
+    if let Some(name) = update_req.name {
+        existing.name = name;
     }
+    if let Some(description) = update_req.description {
+        existing.description = Some(description);
+    }
+    if let Some(is_active) = update_req.is_active {
+        existing.is_active = is_active;
+    }
+
+    existing
 }

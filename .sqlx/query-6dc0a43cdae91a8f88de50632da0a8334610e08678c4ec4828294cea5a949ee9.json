@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, kind as \"kind: DestinationType\", description,\n                max_attempts, retry_delay_ms,\n                destination_url, delivery_timeout_seconds, is_active, tenant_id,\n                created_by, last_updated_by, created_at, updated_at\n            FROM destinations\n            WHERE tenant_id = $1 AND id = $2\n            ",
+  "query": "SELECT id, name, kind as \"kind: DestinationType\", description,\n                max_attempts, retry_delay_ms, headers as \"headers: _\",\n                destination_url, delivery_timeout_seconds, is_active, tenant_id,\n                created_by, last_updated_by, created_at, updated_at\n            FROM destinations\n            WHERE tenant_id = $1 AND id = $2\n            ",
   "describe": {
     "columns": [
       {
@@ -44,41 +44,46 @@
       },
       {
         "ordinal": 6,
+        "name": "headers: _",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 7,
         "name": "destination_url",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "delivery_timeout_seconds",
         "type_info": "Int4"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "is_active",
         "type_info": "Bool"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "tenant_id",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "created_by",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "last_updated_by",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "updated_at",
         "type_info": "Timestamptz"
       }
@@ -103,8 +108,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "7183e382d48ee3b28d636e3c66ed97c11289995d8c2f3fee95e7a782447818ba"
+  "hash": "6dc0a43cdae91a8f88de50632da0a8334610e08678c4ec4828294cea5a949ee9"
 }

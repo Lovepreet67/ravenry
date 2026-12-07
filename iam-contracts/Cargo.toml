@@ -24,3 +24,11 @@ redis = { version = "1.7.1", features = [
     "tokio-comp",
     "connection-manager",
 ] }
+sqlx = { version = "0.8.6", features = [
+    "postgres",
+    "runtime-tokio",
+    "macros",
+    "uuid",
+    "chrono",
+    "json"
+] }

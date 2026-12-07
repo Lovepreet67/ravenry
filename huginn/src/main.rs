@@ -48,6 +48,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(PgAttemptRepository::new(pool.clone())),
         Arc::new(PgReadiness(pool.clone())),
         config.access.payload_roles.clone(),
+        config.access.destination_config_roles.clone(),
     );
 
     let app = api::router::build(state);

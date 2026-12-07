@@ -8,7 +8,8 @@ use crate::{
             CreateDestinationRequest, Destination as DestinationDto, DestinationFilter,
             UpdateDestinationRequest,
         },
-        model::{Destination, NewDestination},
+        mapper::updated_destination,
+        model::NewDestination,
         repository::DestinationRepository,
     },
     shared::{
@@ -65,7 +66,7 @@ pub async fn update(
         .await?
         .ok_or_else(|| ApiError::NotFound)?;
 
-    let mut updated = Destination::updated_destination(existing, req);
+    let mut updated = updated_destination(existing, req);
     updated.last_updated_by = user_id.to_string();
 
     let saved = destination_repo.update(updated).await?;

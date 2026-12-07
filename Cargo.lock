@@ -1312,6 +1312,7 @@ dependencies = [
  "redis",
  "serde",
  "serde_json",
+ "sqlx",
  "subtle",
  "thiserror 2.0.21",
  "tracing",

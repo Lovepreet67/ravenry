@@ -8,26 +8,17 @@ use uuid::Uuid;
 
 use crate::{
     application::retry::{command::RetryCommand, error::RetryError},
-    platform::{huginn::HugginService, projection_store::ProjectionStore},
+    platform::huginn::HugginService,
 };
 
 pub struct RetryService {
     queue: Arc<dyn Queue>,
-    projections: ProjectionStore,
     huginn: Arc<HugginService>,
 }
 
 impl RetryService {
-    pub fn new(
-        queue: Arc<dyn Queue>,
-        projections: ProjectionStore,
-        huginn: Arc<HugginService>,
-    ) -> Self {
-        Self {
-            queue,
-            projections,
-            huginn,
-        }
+    pub fn new(queue: Arc<dyn Queue>, huginn: Arc<HugginService>) -> Self {
+        Self { queue, huginn }
     }
 
     pub async fn initiate_retry(

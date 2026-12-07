@@ -25,6 +25,7 @@ sqlx = { version = "0.8.6", features = [
     "macros",
     "uuid",
     "chrono",
+    "json"
 ] }
 jsonwebtoken = { version = "11.1.0", features = ["rust_crypto"] }
 validator = { version = "0.21.0", features = ["derive"] }
