@@ -36,3 +36,4 @@ chrono = "0.4.45"
 mimir = { path = "../mimir" }
 metrics = "0.24.6"
 rand = "0.10.4"
+futures = "0.3.34"

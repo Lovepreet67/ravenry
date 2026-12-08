@@ -122,8 +122,6 @@ impl WorkerSupervisor {
         let stream_worker_assignement: HashSet<_> = streams
             .iter()
             .map(|stream| StreamAssignment {
-                tenant_id: stream.tenant_id,
-                topic_id: stream.topic_id,
                 stream: streams::topic_events(stream.tenant_id, stream.topic_id),
             })
             .collect();

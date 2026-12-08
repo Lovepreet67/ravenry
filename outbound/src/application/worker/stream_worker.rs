@@ -12,8 +12,9 @@ use crate::{
     platform::{projection_store::ProjectionStore, redis::DeliveryStore},
 };
 use async_trait::async_trait;
+use futures::{stream,StreamExt};
 use iam_contracts::{
-    destination_delivery::DeliveryRequest, events::{EventError, PublishedEventDlq}, streams,
+    destination_delivery::DeliveryRequest, events::{EventError, PublishedEvent, PublishedEventDlq}, streams,
 };
 use metrics::gauge;
 use mimir::names::METRIC_ACTIVE_WORKERS;
@@ -29,8 +30,6 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StreamAssignment {
-    pub tenant_id: Uuid,
-    pub topic_id: Uuid,
     pub stream: String,
 }
 
@@ -170,12 +169,11 @@ impl WorkerTask for StreamWorker {
         let batch_span = tracing::info_span!(
             "stream.process_batch",
             worker_id = %self.id,
-            tenant_id = %assignment.tenant_id,
-            topic_id = %assignment.topic_id,
             stream = %assignment.stream,
             consumer = %self.consumer_name,
             acked = tracing::field::Empty,
             batch_size = tracing::field::Empty,
+            topic_count = tracing::field::Empty,
             destinations_resolved = field::Empty,
         );
 
@@ -191,7 +189,9 @@ impl WorkerTask for StreamWorker {
                 .await
             {
                 error!(err=%err, stream=%&assignment.stream,"Error while creating group");
-                return Ok(false);
+                  return Err(anyhow::anyhow!(
+        "Failed to ensure consumer group: {err}"
+    ));
             }
             let deliveries = queue
                 .consume(
@@ -207,33 +207,16 @@ impl WorkerTask for StreamWorker {
             if deliveries.is_empty() {
                 return Ok(false);
             }
-            let destinations: Arc<Vec<_>> = match projections
-                .resolve_topic_destinations(assignment.tenant_id, assignment.topic_id)
-                .await
-            {
-                Ok(d) => Arc::new(d.into_iter().map(Arc::new).collect()),
-                Err(e) => {
-                    error!(err = %e, "Error while fetching destinations for topic");
-                    return Err(anyhow::anyhow!("resolve_topic_destinations failed: {e}"));
-                }
-            };
-
-            Span::current().record("destinations_resolved", destinations.len());
-            let destination_id_to_destinations: HashMap<_, _> =
-                destinations.iter().cloned().map(|d| (d.id, d)).collect();
-            let mut destination_id_to_deliveries: HashMap<Uuid, Vec<Message>> = HashMap::default();
-            let mut invalid_events = Vec::new();
-            let mut event_errors: Vec<EventError> =
-                Vec::new();
-
-            // NOTE: no cancellation check in this loop on purpose. It is pure CPU
-            // (no awaits), and breaking out early would leave the tail of the batch
-            // unprocessed while `ack_batch` below acks every delivery, which
-            // silently drops those events on shutdown.
-            for delivery in &deliveries {
-                let event: iam_contracts::events::PublishedEvent =
-                    match serde_json::from_slice(&delivery.message.payload) {
-                        Ok(event) => event,
+            let mut ack_skip = HashSet::new();
+            //1. first we will find all the unique topic_destinations
+            let mut invalid_events_by_tenant_topic : HashMap::<(Uuid, Uuid), Vec<Message>> = HashMap::new();
+            let mut event_to_delivery_id = HashMap::new();
+            let events : Vec<PublishedEvent>= deliveries.iter().filter_map(|delivery|{
+                    match serde_json::from_slice::<PublishedEvent>(&delivery.message.payload) {
+                        Ok(event) =>{
+                            event_to_delivery_id.insert(event.event_id, &delivery.delivery_id);
+                            return Some(event);
+                        },
                         Err(err) => {
                             warn!(
                                 queue_message_id = %delivery.delivery_id,
@@ -248,38 +231,98 @@ impl WorkerTask for StreamWorker {
                                         String::from_utf8_lossy(err.as_bytes()).into_owned()
                                     }
                                 };
+                            let tenant_id =  Uuid::from_str(delivery.message.headers.get("tenant_id").expect("tennat_id will always be there in published events").as_str()).expect("This should be valid UUid");
+                            let topic_id=     Uuid::from_str(delivery.message.headers.get("topic_id").expect("topic_id will always be there in published events").as_str()).expect("This should be Uuid");
                             let dlq_bytes = match serde_json::to_vec(&PublishedEventDlq::new(
                                 // SAFETY: ID will always be there as inbound is following this
                                 Uuid::from_str(delivery.message.id.as_ref().expect("Id must be there").as_str()).expect("Never fails"),
                                 Some(raw_payload.clone()),
-                                assignment.tenant_id,
-                                assignment.topic_id,
+                               tenant_id,
+                               topic_id,
                                 "Error while deserializing the event".into(),
                             )) {
                                 Ok(bytes) => bytes,
                                 Err(ser_err) => {
                                     error!(err=%ser_err,"Error while serelizing the dlq message for event");
+                                    ack_skip.insert(delivery.delivery_id.clone());
                                     // Fallback: log or send a minimal plain payload without panicking
-                                    continue;
+                                    return None;
                                 }
                             };
                             let msg = Message::new(dlq_bytes);
-                            invalid_events.push(msg);
-                            continue;
+                            invalid_events_by_tenant_topic.entry((tenant_id,topic_id)).or_default().push(msg);
+                            return None;
                         }
-                    };
+                    }
+            }).collect();
+            // 1. fetch all the topics present in current batch
+            let tenant_topic = events.iter().fold(HashSet::new(), |mut acc, event| {
+               acc.insert( (event.tenant_id,event.topic_id));
+               acc
+            });
+            Span::current().record("topic_count", tenant_topic.len());
+            let projections = &projections;
+            
+            let (topic_destinations,destination_id_to_destinations,failed_tenant_topic_destination_resolution) = stream::iter(tenant_topic).fold((HashMap::new(),HashMap::new(),HashSet::new()) , 
+            |(mut topic_desinations,mut destination_id_to_destinations,mut failed_tenant_topic_destination_resolution), (tenant_id,topic_id)| async move {
+                match projections
+                .resolve_topic_destinations(tenant_id, topic_id)
+                .await
+            {
+                Ok(d) => {
+                    let destinations : Arc::<Vec::<Arc::<_>>> = Arc::new(d.into_iter().map(Arc::new).collect());
+                    destinations.iter().for_each(|d| {
+                        destination_id_to_destinations.insert(d.id, d.clone());
+                    });
+                    topic_desinations.insert(topic_id, destinations);
+                } ,
+                Err(e) => {
+                    error!(err = %e, "Error while fetching destinations for topic");
+                    failed_tenant_topic_destination_resolution.insert((tenant_id,topic_id));
+                    return (topic_desinations,destination_id_to_destinations,failed_tenant_topic_destination_resolution);
+                }
+            };
+                (topic_desinations,destination_id_to_destinations,failed_tenant_topic_destination_resolution)
+            }).await;
+            let mut destination_id_to_deliveries: HashMap<(Uuid,Uuid), Vec<Message>> = HashMap::default();
+            let mut event_errors_by_tenant_topic: HashMap<(Uuid,Uuid), Vec<EventError>> =
+                HashMap::new();
 
+            // NOTE: no cancellation check in this loop on purpose. It is pure CPU
+            // (no awaits), and breaking out early would leave the tail of the batch
+            // unprocessed while `ack_batch` below acks every delivery, which
+            // silently drops those events on shutdown.
+            for event in &events {
+                if failed_tenant_topic_destination_resolution.contains(&(event.tenant_id,event.topic_id)) {
+                        ack_skip.insert(event_to_delivery_id.get(&event.event_id).expect("Never fails as we inserted it earlier").to_string());
+                        continue;
+                    }
                 let event_destinations = match &event.destinations {
-                    None => destinations.clone(),
-                    Some(target_ids) => Arc::new(
-                        target_ids
+                    None => topic_destinations.get(&event.topic_id).map(|val|val.clone()).unwrap_or_else(||Arc::new(Vec::new())).clone(),
+                    Some(target_ids) =>{ 
+                        let target_destinations: Vec::<_> =   target_ids
                             .iter()
                             .filter_map(|destination_id| {
                                 destination_id_to_destinations.get(destination_id).cloned()
                             })
-                            .collect(),
-                    ),
+                            .collect();
+                        if target_destinations.len() != target_ids.len() {
+                           let event_error = EventError::new(event.event_id, event.tenant_id, event.topic_id, 
+                              format!("Specified destinations count doesn't match the resolved destinations"),
+                            );
+                            event_errors_by_tenant_topic.entry((event.tenant_id,event.topic_id)).or_default().push(event_error);
+                     continue;
+                        }
+                        Arc::new(target_destinations)
+                    }
                 };
+                if event_destinations.len()==0{
+                    let event_error = EventError::new(event.event_id, event.tenant_id, event.topic_id, 
+                              format!("No destination found for this event"),
+                            );
+                            event_errors_by_tenant_topic.entry((event.tenant_id,event.topic_id)).or_default().push(event_error);
+                     continue;
+                }
 
                 for ed in event_destinations.as_ref() {
                     let request = DeliveryRequest {
@@ -299,15 +342,16 @@ impl WorkerTask for StreamWorker {
                             let event_error = EventError::new(event.event_id, event.tenant_id, event.topic_id, 
                               format!("Error while serializing delivery request for {}, error:{} ",ed.name, e.to_string()),
                             );
-                            event_errors.push(event_error);
+                            event_errors_by_tenant_topic.entry((event.tenant_id,event.topic_id)).or_default().push(event_error);
                             continue;
                         }
                     };
                     let delivery_message = Message::new(delivery_req_serialized)
                         .with_id(DeliveryService::delivery_id(event.event_id, ed.id))
-                        .with_header("message_type", "delivery");
+                        .with_header("message_type", "delivery")
+                        .with_header("tenant_id", event.tenant_id);
                     destination_id_to_deliveries
-                        .entry(ed.id)
+                        .entry((event.tenant_id,ed.id))
                         .or_default()
                         .push(delivery_message);
                 }
@@ -315,15 +359,14 @@ impl WorkerTask for StreamWorker {
             if !destination_id_to_deliveries.is_empty() {
                 let active: Vec<(Uuid, Uuid)> = destination_id_to_deliveries
                     .keys()
-                    .map(|destination_id| (assignment.tenant_id, *destination_id))
+                    .map(|val|val.clone())
                     .collect();
-                delivery_store.mark_destinations_active(&active).await?;
+                delivery_store.mark_destinations_active(&active).await?; 
             }
 
             let mut join_set = JoinSet::new();
-            for (destination_id, dest_deliveries) in destination_id_to_deliveries {
+            for ((tenant_id,destination_id), dest_deliveries) in destination_id_to_deliveries {
                 let queue = queue.clone();
-                let tenant_id = assignment.tenant_id;
                 join_set.spawn(async move {
                     let queue_key = streams::destination_deliveries(tenant_id, destination_id);
                     queue
@@ -337,15 +380,14 @@ impl WorkerTask for StreamWorker {
                 });
             }
 
-            if !invalid_events.is_empty() {
-                let queue_t = queue.clone();
-                let tenant_id = assignment.tenant_id;
-                let topic_id = assignment.topic_id;
+                for ((tenant_id,topic_id),ies) in invalid_events_by_tenant_topic{
+                    let queue_t = queue.clone();
+               
                 join_set.spawn(async move {
                     let event_dlq_key = streams::topic_events_dlq(tenant_id, topic_id);
                     queue_t
                         .publish_batch(
-                            invalid_events
+                            ies
                                 .into_iter()
                                 .map(|message| (event_dlq_key.as_str(), message))
                                 .collect(),
@@ -354,11 +396,11 @@ impl WorkerTask for StreamWorker {
                 });
             }
 
-            if !event_errors.is_empty(){
+            for ((tenant_id,topic_id),event_errors) in event_errors_by_tenant_topic {
                 let messages : Vec<_> = event_errors.into_iter().map(|event_error|{
                     Message::new(serde_json::to_vec( &event_error).expect("can't fail"))
                 }).collect();
-                let queue_key = streams::topic_events_error(assignment.tenant_id, assignment.topic_id);
+                let queue_key = streams::topic_events_error(tenant_id, topic_id);
                 let queue = queue.clone();
                 join_set.spawn(async move {
                     queue
@@ -397,15 +439,20 @@ impl WorkerTask for StreamWorker {
                     "{tasks_failed} publish task(s) failed; batch left unacked"
                 ));
             }
-
+            let ack_deliveries = deliveries
+                        .iter()
+                        .filter(|d| 
+                             !ack_skip.contains(&d.delivery_id) )
+                        .map(|d| d.delivery_id.as_str())
+                        .collect::<Vec<_>>();
+            if ack_deliveries.len()==0{
+                return Ok(false);
+            }
             match queue
                 .ack_batch(
                     &assignment.stream,
                     &config.consumer_group,
-                    deliveries
-                        .iter()
-                        .map(|d| d.delivery_id.as_str())
-                        .collect::<Vec<_>>()
+                    ack_deliveries
                         .as_slice(),
                 )
                 .await
@@ -602,8 +649,7 @@ impl StreamWorkerMaster {
                 Err(TrySendError::Full(_)) => {
                     debug!(
                         worker_id = %worker_id,
-                        tenant_id = %assignment.tenant_id,
-                        topic_id = %assignment.topic_id,
+                        stream = %&assignment.stream,
                        "Stream worker channel full; deferring removal"
                     );
                 }
@@ -653,16 +699,14 @@ impl StreamWorkerMaster {
                 Err(TrySendError::Full(_)) => {
                     debug!(
                         worker_id = %worker_id,
-                        tenant_id = %assignment.tenant_id,
-                        topic_id = %assignment.topic_id,
+                        stream = %assignment.stream,
                         "Stream worker channel full; assignment deferred to next pass"
                     );
                 }
                 Err(TrySendError::Closed(_)) => {
                     warn!(
                         worker_id = %worker_id,
-                        tenant_id = %assignment.tenant_id,
-                        topic_id = %assignment.topic_id,
+                        stream = %assignment.stream,
                         "Failed to send stream assignment; worker channel closed"
                     );
                 }

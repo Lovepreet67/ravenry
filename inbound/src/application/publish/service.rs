@@ -45,7 +45,10 @@ impl PublishService {
         let payload = serde_json::to_vec(&event)
             .map_err(|err| PublishError::InvalidRequest(err.to_string()))?;
 
-        let message = Message::new(payload).with_id(event.event_id.to_string());
+        let message = Message::new(payload)
+            .with_id(event.event_id.to_string())
+            .with_header("tenant_id", tenant_id)
+            .with_header("topic_id", topic_id);
         let destination = iam_contracts::streams::topic_events(tenant_id, topic_id);
 
         let res = self
