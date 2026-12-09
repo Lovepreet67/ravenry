@@ -1,7 +1,7 @@
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
-use iam_contracts::{streams, topic_registory::TopicRegistry};
+use iam_contracts::{keys, streams, topic_registory::TopicRegistry};
 use streamforge::traits::Queue;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, instrument, warn};
@@ -139,8 +139,7 @@ impl WorkerSupervisor {
         let delivery_assignements: HashSet<_> = active_destinations
             .iter()
             .map(|(tenant_id, destination_id)| DeliveryAssignment {
-                tenant_id: *tenant_id,
-                destination_id: *destination_id,
+                stream: streams::destination_deliveries(*tenant_id, *destination_id),
             })
             .collect();
         delivery_worker_master
@@ -150,9 +149,14 @@ impl WorkerSupervisor {
         // 3. Reconcile retry workers (keep idle workers warm; only reap finished handles)
         let retry_worker_assignments: HashSet<RetryAssignment> = active_destinations
             .iter()
-            .map(|(tenant_id, destination_id)| RetryAssignment {
-                tenant_id: *tenant_id,
-                destination_id: *destination_id,
+            .map(|(tenant_id, destination_id)| {
+                let retry_set_key = keys::destination_retry(*tenant_id, *destination_id);
+                let destination_delivery_stream =
+                    streams::destination_deliveries(*tenant_id, *destination_id);
+                RetryAssignment {
+                    retry_set_key,
+                    destination_delivery_stream,
+                }
             })
             .collect();
         retry_worker_master

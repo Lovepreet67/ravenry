@@ -1,5 +1,4 @@
 use async_trait::async_trait;
-use iam_contracts::{keys, streams};
 use metrics::gauge;
 use mimir::names::METRIC_ACTIVE_WORKERS;
 use std::{
@@ -19,10 +18,10 @@ use crate::{
     platform::redis::DeliveryStore,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RetryAssignment {
-    pub tenant_id: Uuid,
-    pub destination_id: Uuid,
+    pub destination_delivery_stream: String,
+    pub retry_set_key: String,
 }
 
 pub enum RetryReport {
@@ -103,6 +102,7 @@ impl RetryWorkerHandle {
             Err(_) => {
                 warn!(worker_id = %id, "Retry worker did not stop in time; aborting");
                 handle.abort();
+                let _ = handle.await;
             }
         }
     }
@@ -114,15 +114,12 @@ impl WorkerTask for RetryWorker {
     type Report = RetryReport;
 
     async fn step(&mut self, assignment: &Self::Assignment) -> Result<bool, anyhow::Error> {
-        let retry_key = keys::destination_retry(assignment.tenant_id, assignment.destination_id);
-        let delivery_stream_key =
-            streams::destination_deliveries(assignment.tenant_id, assignment.destination_id);
         let now_ms = chrono::Utc::now().timestamp_millis();
         let moved = self
             .delivery_store
             .promote_due_retries(
-                &retry_key,
-                &delivery_stream_key,
+                &assignment.retry_set_key,
+                &assignment.destination_delivery_stream,
                 now_ms,
                 self.config.batch_size,
             )
@@ -276,8 +273,8 @@ impl RetryWorkerMaster {
         let stale: Vec<RetryAssignment> = self
             .assignment_to_worker
             .keys()
-            .filter(|a| !active.contains(*a))
-            .copied()
+            .filter(|assignment| !active.contains(*assignment))
+            .cloned()
             .collect();
 
         for assignment in stale {
@@ -291,7 +288,7 @@ impl RetryWorkerMaster {
             match slot
                 .handle
                 .cmd_tx
-                .try_send(WorkerCommand::Remove(assignment))
+                .try_send(WorkerCommand::Remove(assignment.clone()))
             {
                 Ok(()) => {
                     slot.assignments.remove(&assignment);
@@ -300,8 +297,8 @@ impl RetryWorkerMaster {
                 Err(TrySendError::Full(_)) => {
                     debug!(
                         worker_id = %worker_id,
-                        tenant_id = %assignment.tenant_id,
-                        destination_id = %assignment.destination_id,
+                        destination_delivery_stream = %&assignment.destination_delivery_stream,
+                        retry_set_key = %&assignment.retry_set_key,
                         "Retry worker channel full; deferring removal"
                     );
                 }
@@ -318,7 +315,7 @@ impl RetryWorkerMaster {
         active: &HashSet<RetryAssignment>,
         shutdown_token: &CancellationToken,
     ) {
-        for &assignment in active {
+        for assignment in active {
             if shutdown_token.is_cancelled() {
                 break;
             }
@@ -340,24 +337,29 @@ impl RetryWorkerMaster {
             let Some(slot) = self.workers.get_mut(&worker_id) else {
                 continue;
             };
-            match slot.handle.cmd_tx.try_send(WorkerCommand::Add(assignment)) {
+            match slot
+                .handle
+                .cmd_tx
+                .try_send(WorkerCommand::Add(assignment.clone()))
+            {
                 Ok(()) => {
-                    slot.assignments.insert(assignment);
-                    self.assignment_to_worker.insert(assignment, worker_id);
+                    slot.assignments.insert(assignment.clone());
+                    self.assignment_to_worker
+                        .insert(assignment.clone(), worker_id);
                 }
                 Err(TrySendError::Full(_)) => {
                     debug!(
                         worker_id = %worker_id,
-                        tenant_id = %assignment.tenant_id,
-                        destination_id = %assignment.destination_id,
+                        destination_delivery_stream = %&assignment.destination_delivery_stream,
+                        retry_set_key = %&assignment.retry_set_key,
                         "Retry worker channel full; assignment deferred to next pass"
                     );
                 }
                 Err(TrySendError::Closed(_)) => {
                     warn!(
                         worker_id = %worker_id,
-                        tenant_id = %assignment.tenant_id,
-                        destination_id = %assignment.destination_id,
+                        destination_delivery_stream = %&assignment.destination_delivery_stream,
+                        retry_set_key = %&assignment.retry_set_key,
                         "Failed to send retry assignment; worker channel closed"
                     );
                 }

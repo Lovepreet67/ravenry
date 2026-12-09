@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
+    str::FromStr,
     sync::Arc,
     time::Duration,
 };
@@ -8,7 +9,7 @@ use async_trait::async_trait;
 use iam_contracts::{destination_delivery::DeliveryRequest, keys, streams};
 use metrics::gauge;
 use mimir::names::METRIC_ACTIVE_WORKERS;
-use streamforge::{traits::Queue, Message};
+use streamforge::{traits::Queue, Delivery, Message};
 use tokio::{
     sync::mpsc::{self, error::TrySendError},
     task::{JoinHandle, JoinSet},
@@ -28,8 +29,7 @@ use crate::{
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DeliveryAssignment {
-    pub tenant_id: Uuid,
-    pub destination_id: Uuid,
+    pub stream: String,
 }
 
 #[derive(Debug, Clone)]
@@ -154,6 +154,7 @@ impl DeliveryWorkerHandle {
                     "Delivery worker did not stop in time; aborting"
                 );
                 handle.abort();
+                let _ = handle.await;
             }
         }
     }
@@ -165,14 +166,10 @@ impl WorkerTask for DeliveryWorker {
     type Report = DeliveryReport;
 
     async fn step(&mut self, assignment: &Self::Assignment) -> Result<bool, anyhow::Error> {
-        let stream =
-            streams::destination_deliveries(assignment.tenant_id, assignment.destination_id);
         let batch_span = tracing::info_span!(
             "delivery.process_batch",
             worker_id = %self.id,
-            tenant_id = %assignment.tenant_id,
-            destination_id = %assignment.destination_id,
-            stream = %stream,
+            stream= %&assignment.stream,
             consumer = %self.consumer_name,
             acked = tracing::field::Empty,
             batch_size = tracing::field::Empty,
@@ -187,16 +184,18 @@ impl WorkerTask for DeliveryWorker {
 
         async move {
             // ensure that group exist
-            if let Err(err) = queue
-                .ensure_group(&stream, config.consumer_group.as_str())
+            queue
+                .ensure_group(&assignment.stream, &config.consumer_group)
                 .await
-            {
-                error!(err=%err, stream,"Error while creating group");
-                return Ok(false);
-            };
+                .map_err(|err| {
+                    anyhow::anyhow!(
+                        "failed to ensure consumer group for stream {}: {err}",
+                        assignment.stream
+                    )
+                })?;
             let deliveries = queue
                 .consume(
-                    &stream,
+                    &assignment.stream,
                     &config.consumer_group,
                     consumer_name.as_str(),
                     config.batch_size,
@@ -212,99 +211,145 @@ impl WorkerTask for DeliveryWorker {
             }
 
             let mut join_set = JoinSet::new();
-            let mut invalid_deliveries = Vec::new();
-            let mut invalid_delivery_ids = Vec::new();
+            let mut invalid_deliveries_by_tenant_destination: HashMap<
+                (Uuid, Uuid),
+                Vec<&Delivery>,
+            > = HashMap::new();
             let mut ack_ids = Vec::with_capacity(deliveries.len());
-            let result_stream = Arc::new(streams::destination_outcomes(
-                assignment.tenant_id,
-                assignment.destination_id,
-            ));
-            let retry_set_key = Arc::new(keys::destination_retry(
-                assignment.tenant_id,
-                assignment.destination_id,
-            ));
-
-            for delivery in deliveries {
+            let (delivery_requests_by_tenant_destination, request_id_to_delivery_id) =
+                deliveries.iter().fold(
+                    (HashMap::<(Uuid, Uuid), Vec<_>>::new(), HashMap::new()),
+                    |(
+                        mut delivery_requests_by_tenant_destination,
+                        mut request_id_to_delivery_id,
+                    ),
+                     delivery| {
+                        match serde_json::from_slice::<DeliveryRequest>(&delivery.message.payload) {
+                            Ok(request) => {
+                                request_id_to_delivery_id
+                                    .insert(request.delivery_id, delivery.delivery_id.clone());
+                                delivery_requests_by_tenant_destination
+                                    .entry((request.tenant_id, request.destination_id))
+                                    .or_default()
+                                    .push(request);
+                            }
+                            Err(err) => {
+                                warn!(
+                                    queue_message_id = %delivery.delivery_id,
+                                    error = %err,
+                                    "Invalid delivery request"
+                                );
+                                // in case of error we will be reading the tenant and destination ids from headers
+                                let tenant_id = Uuid::from_str(
+                                    delivery
+                                        .message
+                                        .headers
+                                        .get("tenant_id")
+                                        .expect(
+                                            "tennat_id will always be there in published events",
+                                        )
+                                        .as_str(),
+                                )
+                                .expect("This should be valid UUid");
+                                let destination_id = Uuid::from_str(
+                                    delivery
+                                        .message
+                                        .headers
+                                        .get("destination_id")
+                                        .expect("topic_id will always be there in published events")
+                                        .as_str(),
+                                )
+                                .expect("This should be Uuid");
+                                invalid_deliveries_by_tenant_destination
+                                    .entry((tenant_id, destination_id))
+                                    .or_default()
+                                    .push(delivery);
+                            }
+                        };
+                        (
+                            delivery_requests_by_tenant_destination,
+                            request_id_to_delivery_id,
+                        )
+                    },
+                );
+            for ((tenant_id, destination_id), requests) in delivery_requests_by_tenant_destination {
+                let result_stream =
+                    Arc::new(streams::destination_outcomes(tenant_id, destination_id));
+                let retry_set_key = Arc::new(keys::destination_retry(tenant_id, destination_id));
                 // Unstarted deliveries remain pending if shutdown is requested.
                 // Tasks already started are joined below before their IDs are ACKed.
                 if token.is_cancelled() {
                     break;
                 }
+                for request in requests {
+                    let delivery_id = request_id_to_delivery_id
+                        .get(&request.delivery_id)
+                        .expect("Will be there")
+                        .clone();
+                    let delivery_service = delivery_service.clone();
+                    let delivery_store = delivery_store.clone();
+                    let queue = queue.clone();
+                    let result_stream = result_stream.clone();
+                    let retry_set_key = retry_set_key.clone();
 
-                let request: DeliveryRequest =
-                    match serde_json::from_slice(&delivery.message.payload) {
-                        Ok(request) => request,
-                        Err(err) => {
-                            warn!(
-                                queue_message_id = %delivery.delivery_id,
-                                error = %err,
-                                "Invalid delivery request"
-                            );
-                            invalid_deliveries.push(delivery.message);
-                            invalid_delivery_ids.push(delivery.delivery_id);
-                            continue;
-                        }
-                    };
-
-                let delivery_id = delivery.delivery_id.clone();
-                let delivery_service = delivery_service.clone();
-                let delivery_store = delivery_store.clone();
-                let queue = queue.clone();
-                let result_stream = result_stream.clone();
-                let retry_set_key = retry_set_key.clone();
-
-                join_set.spawn(async move {
-                    let outcome = delivery_service
-                        .execute_delivery(request.clone())
-                        .await
-                        .map_err(|err| anyhow::anyhow!("execute_delivery failed: {err}"))?;
-
-                    let payload = serde_json::to_vec(&outcome)
-                        .map_err(|err| anyhow::anyhow!("serialize outcome failed: {err}"))?;
-
-                    queue
-                        .publish(&result_stream, Message::new(payload))
-                        .await
-                        .map_err(|err| anyhow::anyhow!("publish outcome failed: {err}"))?;
-
-                    if outcome.will_retry {
-                        let retry_at = outcome
-                            .next_attempt_at
-                            .unwrap_or_else(|| chrono::Utc::now() + chrono::Duration::seconds(5));
-                        let score_ms = retry_at.timestamp_millis();
-
-                        let mut retry_request = request;
-                        retry_request.curr_attempt = Some(outcome.attempt + 1);
-
-                        delivery_store
-                            .schedule_retry(&retry_set_key, &retry_request, score_ms)
+                    join_set.spawn(async move {
+                        let outcome = delivery_service
+                            .execute_delivery(request.clone())
                             .await
-                            .map_err(|err| anyhow::anyhow!("schedule_retry failed: {err}"))?;
-                    }
+                            .map_err(|err| anyhow::anyhow!("execute_delivery failed: {err}"))?;
 
-                    Ok::<String, anyhow::Error>(delivery_id)
-                });
+                        let payload = serde_json::to_vec(&outcome)
+                            .map_err(|err| anyhow::anyhow!("serialize outcome failed: {err}"))?;
+
+                        queue
+                            .publish(&result_stream, Message::new(payload))
+                            .await
+                            .map_err(|err| anyhow::anyhow!("publish outcome failed: {err}"))?;
+
+                        if outcome.will_retry {
+                            let retry_at = outcome.next_attempt_at.unwrap_or_else(|| {
+                                chrono::Utc::now() + chrono::Duration::seconds(5)
+                            });
+                            let score_ms = retry_at.timestamp_millis();
+
+                            let mut retry_request = request;
+                            retry_request.curr_attempt = Some(outcome.attempt + 1);
+
+                            delivery_store
+                                .schedule_retry(&retry_set_key, &retry_request, score_ms)
+                                .await
+                                .map_err(|err| anyhow::anyhow!("schedule_retry failed: {err}"))?;
+                        }
+
+                        Ok::<String, anyhow::Error>(delivery_id)
+                    });
+                }
             }
 
             // Invalid payloads are ACKed only after they have been copied to
             // the destination DLQ successfully.
-            if !invalid_deliveries.is_empty() {
-                let dlq_key =
-                    streams::destination_dlq(assignment.tenant_id, assignment.destination_id);
+            for ((tenant_id, destination_id), invalid_deliveries) in
+                invalid_deliveries_by_tenant_destination
+            {
+                let dlq_key = streams::destination_dlq(tenant_id, destination_id);
 
-                queue
+                if let Err(err) = queue
                     .publish_batch(
                         invalid_deliveries
-                            .into_iter()
-                            .map(|message| (dlq_key.as_str(), message))
+                            .iter()
+                            .map(|delivery| (dlq_key.as_str(), delivery.message.clone()))
                             .collect(),
                     )
                     .await
-                    .map_err(|err| {
-                        anyhow::anyhow!("failed to publish invalid delivery requests to DLQ: {err}")
-                    })?;
-
-                ack_ids.extend(invalid_delivery_ids);
+                {
+                    error!("skipping dlq ack: failed to publish invalid delivery requests to DLQ: {err}");
+                    continue;
+                }
+                ack_ids.extend(
+                    invalid_deliveries
+                        .into_iter()
+                        .map(|d| d.delivery_id.clone()),
+                );
             }
 
             let mut tasks_failed = 0usize;
@@ -341,7 +386,11 @@ impl WorkerTask for DeliveryWorker {
                 let ack_refs: Vec<&str> = ack_ids.iter().map(String::as_str).collect();
 
                 queue
-                    .ack_batch(&stream, &config.consumer_group, ack_refs.as_slice())
+                    .ack_batch(
+                        &assignment.stream,
+                        &config.consumer_group,
+                        ack_refs.as_slice(),
+                    )
                     .await
                     .map_err(|err| anyhow::anyhow!("delivery batch ACK failed: {err}"))?;
 
@@ -554,8 +603,7 @@ impl DeliveryWorkerMaster {
                 Err(TrySendError::Full(_)) => {
                     debug!(
                         worker_id = %worker_id,
-                        tenant_id = %assignment.tenant_id,
-                        destination_id = %assignment.destination_id,
+                        stream = %&assignment.stream,
                         "Delivery worker channel full; deferring removal"
                     );
                 }
@@ -613,16 +661,14 @@ impl DeliveryWorkerMaster {
                 Err(TrySendError::Full(_)) => {
                     debug!(
                         worker_id = %worker_id,
-                        tenant_id = %assignment.tenant_id,
-                        destination_id = %assignment.destination_id,
+                       stream = %&assignment.stream,
                         "Delivery worker channel full; assignment deferred to next pass"
                     );
                 }
                 Err(TrySendError::Closed(_)) => {
                     warn!(
                         worker_id = %worker_id,
-                        tenant_id = %assignment.tenant_id,
-                        destination_id = %assignment.destination_id,
+                       stream = %&assignment.stream,
                         "Failed to send delivery assignment; worker channel closed"
                     );
                 }
