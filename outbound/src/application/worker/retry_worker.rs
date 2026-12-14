@@ -8,13 +8,14 @@ use std::{
 };
 use tokio::sync::mpsc::{self, error::TrySendError};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::{
     application::worker::runner::{WorkerChannels, WorkerCommand, WorkerRunner, WorkerTask},
-    config::worker::RetryWorkerConfig,
+    config::worker::{AssignmentWorkerMapping, RetryWorkerConfig},
     platform::redis::DeliveryStore,
 };
 
@@ -66,6 +67,7 @@ impl RetryWorkerHandle {
                 .await;
             info!(worker_id = %id, "Retry Worker stopped");
         });
+
         Self {
             id,
             cmd_tx,
@@ -78,33 +80,30 @@ impl RetryWorkerHandle {
         self.handle.is_finished()
     }
 
-    /// Awaits a worker that has already finished and logs a panic/cancel error.
     pub async fn reap(self) {
         if let Err(err) = self.handle.await {
-            warn!(
-                worker_id = %self.id,
-                error = %err,
-                "Retry worker join failed"
-            );
+            warn!(worker_id = %self.id, error = %err, "Retry worker join failed");
         }
     }
 
-    /// Signals cancellation, waits up to `timeout`, then aborts.
-    pub async fn shutdown(self, timeout: Duration) {
+    pub async fn shutdown_until(self, deadline: Instant) {
         self.token.cancel();
         let id = self.id;
         let mut handle = self.handle;
-        match tokio::time::timeout(timeout, &mut handle).await {
+
+        match tokio::time::timeout_at(deadline, &mut handle).await {
             Ok(Ok(())) => {}
-            Ok(Err(err)) => {
-                warn!(worker_id = %id, error = %err, "Retry worker join failed")
-            }
+            Ok(Err(err)) => warn!(worker_id = %id, error = %err, "Retry worker join failed"),
             Err(_) => {
-                warn!(worker_id = %id, "Retry worker did not stop in time; aborting");
+                warn!(worker_id = %id, "Retry worker did not stop before deadline; aborting");
                 handle.abort();
                 let _ = handle.await;
             }
         }
+    }
+
+    pub async fn shutdown(self, timeout: Duration) {
+        self.shutdown_until(Instant::now() + timeout).await;
     }
 }
 
@@ -137,8 +136,6 @@ impl WorkerTask for RetryWorker {
 
 const RETRY_WORKER_CHANNEL_CAP: usize = 250;
 const RETRY_REPORT_CHANNEL_CAP: usize = 250;
-const MAX_WORKERS: usize = 10;
-const DESTS_PER_WORKER_SOFT_CAP: usize = 10;
 
 struct WorkerSlot {
     handle: RetryWorkerHandle,
@@ -149,26 +146,19 @@ pub struct RetryWorkerMaster {
     report_rx: mpsc::Receiver<RetryReport>,
     report_tx: mpsc::Sender<RetryReport>,
     workers: HashMap<Uuid, WorkerSlot>,
-    assignment_to_worker: HashMap<RetryAssignment, Uuid>,
+    assignment_to_workers: HashMap<RetryAssignment, HashSet<Uuid>>,
     delivery_store: Arc<DeliveryStore>,
     config: Arc<RetryWorkerConfig>,
 }
 
-/// Pure placement decision. `live` is (worker_id, current_load) for live workers
-/// only. Returns the worker to use, or `None` if a new one should be spawned.
-fn choose_worker(live: &[(Uuid, usize)]) -> Option<Uuid> {
-    let &(id, load) = live.iter().min_by_key(|(_, load)| *load)?;
-    (load < DESTS_PER_WORKER_SOFT_CAP || live.len() >= MAX_WORKERS).then_some(id)
-}
-
 impl RetryWorkerMaster {
     pub fn new(delivery_store: Arc<DeliveryStore>, config: Arc<RetryWorkerConfig>) -> Self {
-        let (report_tx, report_rx) = mpsc::channel::<RetryReport>(RETRY_REPORT_CHANNEL_CAP);
+        let (report_tx, report_rx) = mpsc::channel(RETRY_REPORT_CHANNEL_CAP);
         Self {
             report_tx,
             report_rx,
             workers: HashMap::new(),
-            assignment_to_worker: HashMap::new(),
+            assignment_to_workers: HashMap::new(),
             delivery_store,
             config,
         }
@@ -214,9 +204,6 @@ impl RetryWorkerMaster {
         id
     }
 
-    /// Runs one reconciliation pass. Level-triggered and idempotent: anything
-    /// that can't be done this pass (full channel, dead worker) is retried on
-    /// the next one.
     pub async fn reconcile(
         &mut self,
         active: &HashSet<RetryAssignment>,
@@ -225,27 +212,41 @@ impl RetryWorkerMaster {
         self.drain_reports();
         self.reap_finished().await;
         self.remove_inactive(active);
-        self.assign_unassigned(active, shutdown_token);
+
+        match &self.config.assignment_worker_mapping {
+            AssignmentWorkerMapping::AssignmentsPerWorker(max_assignments) => {
+                self.assignments_per_worker(active, shutdown_token, (*max_assignments).max(1));
+            }
+            AssignmentWorkerMapping::WorkersPerAssignment(workers_per_assignment) => {
+                self.workers_per_assignment(
+                    active,
+                    shutdown_token,
+                    (*workers_per_assignment).max(1),
+                );
+            }
+        }
 
         let live = self
             .workers
             .values()
-            .filter(|slot| !slot.handle.is_finished())
+            .filter(|s| !s.handle.is_finished())
             .count();
         // NOTE: `lables` is misspelled in the mimir crate; rename it there.
         gauge!(METRIC_ACTIVE_WORKERS, mimir::lables::WORKER_TYPE => "retry").set(live as f64);
     }
 
-    /// Cancels every worker and waits for them (bounded by `timeout` each).
     pub async fn shutdown(&mut self, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
         let slots: Vec<WorkerSlot> = self.workers.drain().map(|(_, slot)| slot).collect();
-        self.assignment_to_worker.clear();
+        self.assignment_to_workers.clear();
+
         for slot in &slots {
             slot.handle.token.cancel();
         }
         for slot in slots {
-            slot.handle.shutdown(timeout).await;
+            slot.handle.shutdown_until(deadline).await;
         }
+        gauge!(METRIC_ACTIVE_WORKERS, mimir::lables::WORKER_TYPE => "retry").set(0.0);
     }
 
     async fn reap_finished(&mut self) {
@@ -259,7 +260,7 @@ impl RetryWorkerMaster {
         for worker_id in finished {
             if let Some(slot) = self.workers.remove(&worker_id) {
                 for assignment in &slot.assignments {
-                    self.assignment_to_worker.remove(assignment);
+                    self.remove_worker_mapping(assignment, worker_id);
                 }
                 debug!(worker_id = %worker_id, "Retiring finished retry worker");
                 slot.handle.reap().await;
@@ -267,59 +268,80 @@ impl RetryWorkerMaster {
         }
     }
 
-    /// Sends `Remove` for assignments that are no longer active. Maps are only
-    /// updated after a successful send, so a full channel just defers removal.
     fn remove_inactive(&mut self, active: &HashSet<RetryAssignment>) {
         let stale: Vec<RetryAssignment> = self
-            .assignment_to_worker
+            .assignment_to_workers
             .keys()
-            .filter(|assignment| !active.contains(*assignment))
+            .filter(|a| !active.contains(*a))
             .cloned()
             .collect();
 
         for assignment in stale {
-            let Some(&worker_id) = self.assignment_to_worker.get(&assignment) else {
-                continue;
-            };
-            let Some(slot) = self.workers.get_mut(&worker_id) else {
-                self.assignment_to_worker.remove(&assignment);
-                continue;
-            };
-            match slot
-                .handle
-                .cmd_tx
-                .try_send(WorkerCommand::Remove(assignment.clone()))
-            {
-                Ok(()) => {
-                    slot.assignments.remove(&assignment);
-                    self.assignment_to_worker.remove(&assignment);
-                }
-                Err(TrySendError::Full(_)) => {
-                    debug!(
-                        worker_id = %worker_id,
-                        destination_delivery_stream = %&assignment.destination_delivery_stream,
-                        retry_set_key = %&assignment.retry_set_key,
-                        "Retry worker channel full; deferring removal"
-                    );
-                }
-                Err(TrySendError::Closed(_)) => {
-                    // Worker is gone; reap_finished clears its state next pass.
-                    debug!(worker_id = %worker_id, "Retry worker channel closed during removal");
+            let worker_ids: Vec<Uuid> = self
+                .assignment_to_workers
+                .get(&assignment)
+                .map(|ids| ids.iter().copied().collect())
+                .unwrap_or_default();
+
+            for worker_id in worker_ids {
+                let Some(slot) = self.workers.get_mut(&worker_id) else {
+                    self.remove_worker_mapping(&assignment, worker_id);
+                    continue;
+                };
+
+                match slot
+                    .handle
+                    .cmd_tx
+                    .try_send(WorkerCommand::Remove(assignment.clone()))
+                {
+                    Ok(()) => {
+                        slot.assignments.remove(&assignment);
+                        self.remove_worker_mapping(&assignment, worker_id);
+                    }
+                    Err(TrySendError::Full(_)) => {
+                        debug!(
+                            worker_id = %worker_id,
+                            destination_delivery_stream = %assignment.destination_delivery_stream,
+                            retry_set_key = %assignment.retry_set_key,
+                            "Retry worker channel full; deferring assignment removal"
+                        );
+                    }
+                    Err(TrySendError::Closed(_)) => {
+                        debug!(worker_id = %worker_id, "Retry worker channel closed during removal");
+                    }
                 }
             }
         }
     }
 
-    fn assign_unassigned(
+    fn remove_worker_mapping(&mut self, assignment: &RetryAssignment, worker_id: Uuid) {
+        let remove_entry = if let Some(ids) = self.assignment_to_workers.get_mut(assignment) {
+            ids.remove(&worker_id);
+            ids.is_empty()
+        } else {
+            false
+        };
+
+        if remove_entry {
+            self.assignment_to_workers.remove(assignment);
+        }
+    }
+
+    fn assignments_per_worker(
         &mut self,
         active: &HashSet<RetryAssignment>,
         shutdown_token: &CancellationToken,
+        max_assignments: usize,
     ) {
         for assignment in active {
             if shutdown_token.is_cancelled() {
                 break;
             }
-            if self.assignment_to_worker.contains_key(&assignment) {
+            if self
+                .assignment_to_workers
+                .get(assignment)
+                .is_some_and(|ids| !ids.is_empty())
+            {
                 continue;
             }
 
@@ -329,43 +351,78 @@ impl RetryWorkerMaster {
                 .filter(|(_, slot)| !slot.handle.is_finished())
                 .map(|(id, slot)| (*id, slot.assignments.len()))
                 .collect();
-            let worker_id = match choose_worker(&live) {
-                Some(id) => id,
-                None => self.spawn_worker(shutdown_token),
-            };
 
-            let Some(slot) = self.workers.get_mut(&worker_id) else {
-                continue;
-            };
-            match slot
-                .handle
-                .cmd_tx
-                .try_send(WorkerCommand::Add(assignment.clone()))
-            {
-                Ok(()) => {
-                    slot.assignments.insert(assignment.clone());
-                    self.assignment_to_worker
-                        .insert(assignment.clone(), worker_id);
+            let worker_id = choose_worker(&live, max_assignments)
+                .unwrap_or_else(|| self.spawn_worker(shutdown_token));
+            self.send_add(assignment, worker_id);
+        }
+    }
+
+    fn workers_per_assignment(
+        &mut self,
+        active: &HashSet<RetryAssignment>,
+        shutdown_token: &CancellationToken,
+        workers_per_assignment: usize,
+    ) {
+        for assignment in active {
+            if shutdown_token.is_cancelled() {
+                break;
+            }
+
+            let current = self
+                .assignment_to_workers
+                .get(assignment)
+                .map_or(0, HashSet::len);
+            for _ in current..workers_per_assignment {
+                if shutdown_token.is_cancelled() {
+                    break;
                 }
-                Err(TrySendError::Full(_)) => {
-                    debug!(
-                        worker_id = %worker_id,
-                        destination_delivery_stream = %&assignment.destination_delivery_stream,
-                        retry_set_key = %&assignment.retry_set_key,
-                        "Retry worker channel full; assignment deferred to next pass"
-                    );
-                }
-                Err(TrySendError::Closed(_)) => {
-                    warn!(
-                        worker_id = %worker_id,
-                        destination_delivery_stream = %&assignment.destination_delivery_stream,
-                        retry_set_key = %&assignment.retry_set_key,
-                        "Failed to send retry assignment; worker channel closed"
-                    );
-                }
+                let worker_id = self.spawn_worker(shutdown_token);
+                self.send_add(assignment, worker_id);
             }
         }
     }
+
+    fn send_add(&mut self, assignment: &RetryAssignment, worker_id: Uuid) {
+        let Some(slot) = self.workers.get_mut(&worker_id) else {
+            return;
+        };
+
+        match slot
+            .handle
+            .cmd_tx
+            .try_send(WorkerCommand::Add(assignment.clone()))
+        {
+            Ok(()) => {
+                slot.assignments.insert(assignment.clone());
+                self.assignment_to_workers
+                    .entry(assignment.clone())
+                    .or_default()
+                    .insert(worker_id);
+            }
+            Err(TrySendError::Full(_)) => {
+                debug!(
+                    worker_id = %worker_id,
+                    destination_delivery_stream = %assignment.destination_delivery_stream,
+                    retry_set_key = %assignment.retry_set_key,
+                    "Retry worker channel full; assignment deferred to next pass"
+                );
+            }
+            Err(TrySendError::Closed(_)) => {
+                warn!(
+                    worker_id = %worker_id,
+                    destination_delivery_stream = %assignment.destination_delivery_stream,
+                    retry_set_key = %assignment.retry_set_key,
+                    "Failed to send retry assignment; worker channel closed"
+                );
+            }
+        }
+    }
+}
+
+fn choose_worker(live: &[(Uuid, usize)], max_assignments: usize) -> Option<Uuid> {
+    let &(id, load) = live.iter().min_by_key(|(_, load)| *load)?;
+    (load < max_assignments).then_some(id)
 }
 
 #[cfg(test)]
@@ -378,25 +435,31 @@ mod tests {
 
     #[test]
     fn spawns_when_no_workers() {
-        assert_eq!(choose_worker(&[]), None);
+        assert_eq!(choose_worker(&[], 10), None);
     }
 
     #[test]
-    fn picks_least_loaded_under_cap() {
+    fn picks_least_loaded_under_capacity() {
         let a = w(3);
         let b = w(1);
-        assert_eq!(choose_worker(&[a, b]), Some(b.0));
+        assert_eq!(choose_worker(&[a, b], 4), Some(b.0));
     }
 
     #[test]
-    fn spawns_when_all_full_and_below_max() {
-        let live = vec![w(DESTS_PER_WORKER_SOFT_CAP); 3];
-        assert_eq!(choose_worker(&live), None);
+    fn spawns_when_all_full_and_below_global_max() {
+        let live = vec![w(4); 3];
+        assert_eq!(choose_worker(&live, 4), None);
     }
 
     #[test]
-    fn reuses_when_all_full_at_max() {
-        let live = vec![w(DESTS_PER_WORKER_SOFT_CAP + 5); MAX_WORKERS];
-        assert!(choose_worker(&live).is_some());
+    fn returns_none_when_all_workers_are_at_capacity() {
+        let live = vec![w(4); 5];
+        assert_eq!(choose_worker(&live, 4), None);
+    }
+
+    #[test]
+    fn capacity_is_configurable() {
+        let live = vec![w(2), w(3)];
+        assert_eq!(choose_worker(&live, 3), Some(live[0].0));
     }
 }

@@ -2,7 +2,7 @@ use std::{
     collections::{HashMap, HashSet},
     str::FromStr,
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use async_trait::async_trait;
@@ -23,7 +23,7 @@ use crate::{
         delivery::service::DeliveryService,
         worker::runner::{WorkerChannels, WorkerCommand, WorkerRunner, WorkerTask},
     },
-    config::worker::DeliveryWorkerConfig,
+    config::worker::{AssignmentWorkerMapping, DeliveryWorkerConfig},
     platform::redis::DeliveryStore,
 };
 
@@ -132,31 +132,31 @@ impl DeliveryWorkerHandle {
         }
     }
 
-    /// Signals cancellation, waits up to `timeout`, then aborts the task.
-    pub async fn shutdown(self, timeout: Duration) {
+    pub async fn shutdown_until(self, deadline: Instant) {
         self.token.cancel();
-
         let id = self.id;
         let mut handle = self.handle;
-
-        match tokio::time::timeout(timeout, &mut handle).await {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match tokio::time::timeout(remaining, &mut handle).await {
             Ok(Ok(())) => {}
             Ok(Err(err)) => {
-                warn!(
-                    worker_id = %id,
-                    error = %err,
-                    "Delivery worker join failed"
-                );
+                warn!(worker_id = %id, error = %err, "Delivery worker join failed");
             }
             Err(_) => {
-                warn!(
-                    worker_id = %id,
-                    "Delivery worker did not stop in time; aborting"
-                );
+                warn!(worker_id = %id, "Delivery worker exceeded shutdown deadline; aborting");
                 handle.abort();
-                let _ = handle.await;
+                if let Err(err) = handle.await {
+                    if !err.is_cancelled() {
+                        warn!(worker_id = %id, error = %err, "Delivery worker abort join failed");
+                    }
+                }
             }
         }
+    }
+
+    /// Signals cancellation, waits up to `timeout`, then aborts the task.
+    pub async fn shutdown(self, timeout: Duration) {
+        self.shutdown_until(Instant::now() + timeout).await;
     }
 }
 
@@ -417,13 +417,6 @@ impl WorkerTask for DeliveryWorker {
 const DELIVERY_WORKER_CHANNEL_CAP: usize = 250;
 const DELIVERY_REPORT_CHANNEL_CAP: usize = 250;
 
-/// Hard ceiling on the number of delivery workers.
-const MAX_WORKERS: usize = 10;
-
-/// Destination assignments per worker before another worker is spawned
-/// (until `MAX_WORKERS` is reached).
-const DESTINATIONS_PER_WORKER_SOFT_CAP: usize = 10;
-
 struct WorkerSlot {
     handle: DeliveryWorkerHandle,
     assignments: HashSet<DeliveryAssignment>,
@@ -433,16 +426,20 @@ pub struct DeliveryWorkerMaster {
     report_rx: mpsc::Receiver<DeliveryReport>,
     report_tx: mpsc::Sender<DeliveryReport>,
     workers: HashMap<Uuid, WorkerSlot>,
-    assignment_to_worker: HashMap<DeliveryAssignment, Uuid>,
+    assignment_to_worker: HashMap<DeliveryAssignment, HashSet<Uuid>>,
     deps: DeliveryWorkerDeps,
 }
 
 /// Pure placement decision. `live` contains (worker_id, current_load) for live
 /// workers only. Returns a worker to use, or `None` if a new one should spawn.
-fn choose_worker(live: &[(Uuid, usize)]) -> Option<Uuid> {
-    let &(id, load) = live.iter().min_by_key(|(_, load)| *load)?;
-
-    (load < DESTINATIONS_PER_WORKER_SOFT_CAP || live.len() >= MAX_WORKERS).then_some(id)
+fn choose_worker(live: &[(Uuid, usize)], max_assignments: usize) -> Option<Uuid> {
+    if max_assignments == 0 {
+        return None;
+    }
+    live.iter()
+        .filter(|(_, load)| *load < max_assignments)
+        .min_by_key(|(_, load)| *load)
+        .map(|(id, _)| *id)
 }
 
 impl DeliveryWorkerMaster {
@@ -459,6 +456,12 @@ impl DeliveryWorkerMaster {
     }
     pub fn worker_len(&self) -> usize {
         self.workers.len()
+    }
+
+    pub fn workers_for_assignment(&self, assignment: &DeliveryAssignment) -> usize {
+        self.assignment_to_worker
+            .get(assignment)
+            .map_or(0, HashSet::len)
     }
     fn drain_reports(&mut self) {
         while let Ok(report) = self.report_rx.try_recv() {
@@ -510,8 +513,7 @@ impl DeliveryWorkerMaster {
         self.drain_reports();
         self.reap_finished().await;
         self.remove_inactive(active);
-        self.assign_unassigned(active, shutdown_token).await;
-
+        self.ensure_assignments(active, shutdown_token);
         let live = self
             .workers
             .values()
@@ -527,24 +529,18 @@ impl DeliveryWorkerMaster {
 
     /// Cancels every worker and waits for each one, bounded by `timeout`.
     pub async fn shutdown(&mut self, timeout: Duration) {
-        let slots: Vec<WorkerSlot> = self.workers.drain().map(|(_, slot)| slot).collect();
-
+        self.shutdown_until(Instant::now() + timeout).await;
+    }
+    pub async fn shutdown_until(&mut self, deadline: Instant) {
+        let slots: Vec<_> = self.workers.drain().map(|(_, slot)| slot).collect();
         self.assignment_to_worker.clear();
-
-        // Cancel all workers first so shutdown happens concurrently.
         for slot in &slots {
             slot.handle.token.cancel();
         }
-
         for slot in slots {
-            slot.handle.shutdown(timeout).await;
+            slot.handle.shutdown_until(deadline).await;
         }
-
-        gauge!(
-            METRIC_ACTIVE_WORKERS,
-            mimir::lables::WORKER_TYPE => "delivery"
-        )
-        .set(0.0);
+        gauge!(METRIC_ACTIVE_WORKERS, mimir::lables::WORKER_TYPE => "delivery").set(0.0);
     }
 
     async fn reap_finished(&mut self) {
@@ -558,7 +554,17 @@ impl DeliveryWorkerMaster {
         for worker_id in finished {
             if let Some(slot) = self.workers.remove(&worker_id) {
                 for assignment in &slot.assignments {
-                    self.assignment_to_worker.remove(assignment);
+                    let should_remove =
+                        if let Some(worker_ids) = self.assignment_to_worker.get_mut(assignment) {
+                            worker_ids.remove(&worker_id);
+                            worker_ids.is_empty()
+                        } else {
+                            false
+                        };
+
+                    if should_remove {
+                        self.assignment_to_worker.remove(assignment);
+                    }
                 }
 
                 debug!(
@@ -582,96 +588,159 @@ impl DeliveryWorkerMaster {
             .collect();
 
         for assignment in stale {
-            let Some(&worker_id) = self.assignment_to_worker.get(&assignment) else {
-                continue;
-            };
-
-            let Some(slot) = self.workers.get_mut(&worker_id) else {
-                self.assignment_to_worker.remove(&assignment);
-                continue;
-            };
-
-            match slot
-                .handle
-                .cmd_tx
-                .try_send(WorkerCommand::Remove(assignment.clone()))
-            {
-                Ok(()) => {
-                    slot.assignments.remove(&assignment);
-                    self.assignment_to_worker.remove(&assignment);
-                }
-                Err(TrySendError::Full(_)) => {
-                    debug!(
-                        worker_id = %worker_id,
-                        stream = %&assignment.stream,
-                        "Delivery worker channel full; deferring removal"
-                    );
-                }
-                Err(TrySendError::Closed(_)) => {
-                    // The next reconciliation pass reaps the finished worker.
-                    debug!(
-                        worker_id = %worker_id,
-                        "Delivery worker channel closed during removal"
-                    );
+            let worker_ids = self
+                .assignment_to_worker
+                .get(&assignment)
+                .cloned()
+                .unwrap_or_default();
+            for worker_id in worker_ids {
+                let Some(slot) = self.workers.get_mut(&worker_id) else {
+                    continue;
+                };
+                match slot
+                    .handle
+                    .cmd_tx
+                    .try_send(WorkerCommand::Remove(assignment.clone()))
+                {
+                    Ok(()) => {
+                        slot.assignments.remove(&assignment);
+                        if slot.assignments.len() == 0 {
+                            slot.handle.token.cancel();
+                        }
+                        self.remove_worker_mapping(&assignment, &worker_id);
+                    }
+                    Err(TrySendError::Full(_)) => {
+                        debug!(
+                            worker_id = %worker_id,
+                            stream = %&assignment.stream,
+                            "Delivery worker channel full; deferring removal"
+                        );
+                    }
+                    Err(TrySendError::Closed(_)) => {
+                        // The next reconciliation pass reaps the finished worker.
+                        debug!(
+                            worker_id = %worker_id,
+                            "Delivery worker channel closed during removal"
+                        );
+                    }
                 }
             }
         }
     }
+    fn remove_worker_mapping(&mut self, assignment: &DeliveryAssignment, worker_id: &Uuid) {
+        if let Some(worker_ids) = self.assignment_to_worker.get_mut(assignment) {
+            worker_ids.remove(worker_id);
+            if worker_ids.is_empty() {
+                self.assignment_to_worker.remove(assignment);
+            }
+        }
+    }
 
-    async fn assign_unassigned(
+    fn ensure_assignments(
         &mut self,
         active: &HashSet<DeliveryAssignment>,
         shutdown_token: &CancellationToken,
     ) {
+        match &self.deps.config.assignment_worker_mapping {
+            AssignmentWorkerMapping::AssignmentsPerWorker(max_assignments) => {
+                self.ensure_assignments_per_worker(active, shutdown_token, *max_assignments);
+            }
+            AssignmentWorkerMapping::WorkersPerAssignment(workers_per_assignment) => {
+                self.ensure_workers_per_assignment(active, shutdown_token, *workers_per_assignment);
+            }
+        }
+    }
+
+    fn ensure_assignments_per_worker(
+        &mut self,
+        active: &HashSet<DeliveryAssignment>,
+        shutdown_token: &CancellationToken,
+        max_assignments: usize,
+    ) {
+        if max_assignments == 0 {
+            warn!("AssignmentsPerWorker(0) is invalid; no delivery assignments will be placed");
+            return;
+        }
         for assignment in active {
             if shutdown_token.is_cancelled() {
                 break;
             }
-
-            if self.assignment_to_worker.contains_key(assignment) {
+            if self
+                .assignment_to_worker
+                .get(assignment)
+                .is_some_and(|workers| !workers.is_empty())
+            {
                 continue;
             }
-
             let live: Vec<(Uuid, usize)> = self
                 .workers
                 .iter()
                 .filter(|(_, slot)| !slot.handle.is_finished())
                 .map(|(id, slot)| (*id, slot.assignments.len()))
                 .collect();
-
-            let worker_id = match choose_worker(&live) {
-                Some(id) => id,
-                None => self.spawn_worker(shutdown_token),
-            };
-
-            let Some(slot) = self.workers.get_mut(&worker_id) else {
-                continue;
-            };
-
-            match slot
-                .handle
-                .cmd_tx
-                .try_send(WorkerCommand::Add(assignment.clone()))
-            {
-                Ok(()) => {
-                    slot.assignments.insert(assignment.clone());
-                    self.assignment_to_worker
-                        .insert(assignment.clone(), worker_id);
+            let worker_id = choose_worker(&live, max_assignments)
+                .unwrap_or_else(|| self.spawn_worker(shutdown_token));
+            self.send_add(assignment, worker_id);
+        }
+    }
+    fn ensure_workers_per_assignment(
+        &mut self,
+        active: &HashSet<DeliveryAssignment>,
+        shutdown_token: &CancellationToken,
+        workers_per_assignment: usize,
+    ) {
+        if workers_per_assignment == 0 {
+            warn!("WorkersPerAssigement(0) is invalid; no delivery assignments will be placed");
+            return;
+        }
+        for assignment in active {
+            if shutdown_token.is_cancelled() {
+                break;
+            }
+            let current = self
+                .assignment_to_worker
+                .get(assignment)
+                .map_or(0, HashSet::len);
+            let missing = workers_per_assignment.saturating_sub(current);
+            for _ in 0..missing {
+                if shutdown_token.is_cancelled() {
+                    break;
                 }
-                Err(TrySendError::Full(_)) => {
-                    debug!(
-                        worker_id = %worker_id,
-                       stream = %&assignment.stream,
-                        "Delivery worker channel full; assignment deferred to next pass"
-                    );
-                }
-                Err(TrySendError::Closed(_)) => {
-                    warn!(
-                        worker_id = %worker_id,
-                       stream = %&assignment.stream,
-                        "Failed to send delivery assignment; worker channel closed"
-                    );
-                }
+                let worker_id = self.spawn_worker(shutdown_token);
+                self.send_add(assignment, worker_id);
+            }
+        }
+    }
+    fn send_add(&mut self, assignment: &DeliveryAssignment, worker_id: Uuid) {
+        let Some(slot) = self.workers.get_mut(&worker_id) else {
+            return;
+        };
+
+        match slot
+            .handle
+            .cmd_tx
+            .try_send(WorkerCommand::Add(assignment.clone()))
+        {
+            Ok(()) => {
+                slot.assignments.insert(assignment.clone());
+                self.assignment_to_worker
+                    .entry(assignment.clone())
+                    .or_default()
+                    .insert(worker_id);
+            }
+            Err(TrySendError::Full(_)) => {
+                debug!(
+                    worker_id = %worker_id,
+                   stream = %&assignment.stream,
+                    "Delivery worker channel full; assignment deferred to next pass"
+                );
+            }
+            Err(TrySendError::Closed(_)) => {
+                warn!(
+                    worker_id = %worker_id,
+                   stream = %&assignment.stream,
+                    "Failed to send delivery assignment; worker channel closed"
+                );
             }
         }
     }
@@ -687,7 +756,7 @@ mod tests {
 
     #[test]
     fn spawns_when_no_workers_are_live() {
-        assert_eq!(choose_worker(&[]), None);
+        assert_eq!(choose_worker(&[], 1), None);
     }
 
     #[test]
@@ -695,20 +764,13 @@ mod tests {
         let a = worker_with_load(3);
         let b = worker_with_load(1);
 
-        assert_eq!(choose_worker(&[a, b]), Some(b.0));
+        assert_eq!(choose_worker(&[a, b], 4), Some(b.0));
     }
 
     #[test]
     fn spawns_when_all_workers_are_full_and_below_maximum() {
-        let live = vec![worker_with_load(DESTINATIONS_PER_WORKER_SOFT_CAP); 3];
+        let live = vec![worker_with_load(3); 3];
 
-        assert_eq!(choose_worker(&live), None);
-    }
-
-    #[test]
-    fn reuses_a_worker_when_all_workers_are_full_at_maximum() {
-        let live = vec![worker_with_load(DESTINATIONS_PER_WORKER_SOFT_CAP + 5); MAX_WORKERS];
-
-        assert!(choose_worker(&live).is_some());
+        assert_eq!(choose_worker(&live, 3), None);
     }
 }

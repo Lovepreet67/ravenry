@@ -8,6 +8,7 @@ consumer_name_prefix = "worker-node"
 worker_per_stream = 2
 batch_size = 10000
 idle_interval_secs = 5
+assignment_worker_mapping.workers_per_assignment =12
 
 [worker.delivery_worker_config]
 consumer_group = "delivery-consumer-group"
@@ -15,23 +16,13 @@ consumer_name_prefix = "worker-node"
 worker_per_stream = 2
 batch_size = 10000
 idle_interval_secs = 5
+assignment_worker_mapping.workers_per_assignment =12
 
 [worker.retry_worker_config]
 batch_size = 1000
 worker_count = 2
 idle_interval_millisecs = 5000
-
-[worker.manual_retry_worker_config]
-consumer_group = "retry-consumer"
-consumer_name_prefix = "retry-node"
-batch_size = 1000
-worker_count = 1
-idle_interval_millisecs = 5000
-
-[worker.dlq_worker_config]
-batch_size = 10000
-worker_count = 1
-poll_interval_millis = 500
+assignment_worker_mapping.workers_per_assignment =1
 
 
 [mimir]
