@@ -1,3 +1,4 @@
+pub mod assignments;
 pub mod auth;
 pub mod destination;
 pub mod destination_delivery;
@@ -5,7 +6,6 @@ pub mod destination_registory;
 pub mod events;
 pub mod keys;
 pub mod serde_helper;
-pub mod streams;
 pub mod tenant;
 pub mod topic;
 pub mod topic_registory;

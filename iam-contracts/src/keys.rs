@@ -87,3 +87,5 @@ pub fn destination_retry(tenant_id: Uuid, destination_id: Uuid) -> String {
 pub fn destination_delivery_state_prefix(tenant_id: Uuid, destination_id: Uuid) -> String {
     return format!("{KEY_PREFIX}:tenant:{tenant_id}:dest:{destination_id}:delivery:");
 }
+
+pub const SYSTEM_TOPOLOGY: &str = "V1:system:topology";
