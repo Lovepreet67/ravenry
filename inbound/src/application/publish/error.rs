@@ -1,3 +1,4 @@
+use iam_contracts::topology::error::TopologyError;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -16,4 +17,13 @@ pub enum PublishError {
 
     #[error("message queue is unavailable")]
     QueueUnavailable,
+    #[error("Topology Error {0}")]
+    TopologyError(String),
+}
+
+impl From<TopologyError> for PublishError {
+    fn from(value: TopologyError) -> Self {
+        let err = value.to_string();
+        Self::TopologyError(err)
+    }
 }

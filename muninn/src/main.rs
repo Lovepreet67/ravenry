@@ -9,6 +9,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use iam_contracts::topology::{DestinationRouter, EventRouter};
 use sqlx::postgres::PgPoolOptions;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
@@ -19,6 +20,7 @@ use crate::core::{
     run_reaper, Exit, Ingester, IngesterConfig, Processor, ProcessorConfig, RetryPolicy, Supervisor,
 };
 use crate::observability::{health, Health};
+use crate::pipelines::WorkerAssignment;
 use crate::state::AppState;
 
 #[tokio::main]
@@ -58,7 +60,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let consumer_name = consumer_name("munnin"); //&cfg.queue.consumer_prefix);
     info!(%consumer_name, "muninn starting");
 
-    let pipelines = pipelines::all(registry, destination_registory);
+    // assignments and topology
+    let redis_connection = core::redis::connect(&cfg.redis.url).await?;
+    let system_topology = iam_contracts::topology::reader::TopologyReader::new(redis_connection)
+        .get_system_topology()
+        .await?;
+    let event_router = EventRouter::new(system_topology.topology.clone());
+    let destination_router = DestinationRouter::new(system_topology.topology.clone());
+    let worker_assignments = WorkerAssignment::new(
+        Arc::new(cfg.workers.clone()),
+        destination_router,
+        destination_registory,
+        event_router,
+        registry,
+        system_topology.topology.clone(),
+    );
+    let pipelines = pipelines::all(worker_assignments);
     let names: Vec<&'static str> = pipelines.iter().map(|p| p.name()).collect();
 
     let reconcile = Duration::from_secs(cfg.queue_reconcile_interval_secs);

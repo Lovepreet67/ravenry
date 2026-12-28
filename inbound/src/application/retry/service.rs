@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use iam_contracts::streams;
+use iam_contracts::topology::DestinationRouter;
 use metrics::counter;
 use mimir::names;
 use streamforge::{message::Message, traits::Queue};
@@ -14,11 +14,20 @@ use crate::{
 pub struct RetryService {
     queue: Arc<dyn Queue>,
     huginn: Arc<HugginService>,
+    destination_router: Arc<DestinationRouter>,
 }
 
 impl RetryService {
-    pub fn new(queue: Arc<dyn Queue>, huginn: Arc<HugginService>) -> Self {
-        Self { queue, huginn }
+    pub fn new(
+        queue: Arc<dyn Queue>,
+        huginn: Arc<HugginService>,
+        destination_router: Arc<DestinationRouter>,
+    ) -> Self {
+        Self {
+            queue,
+            huginn,
+            destination_router,
+        }
     }
 
     pub async fn initiate_retry(
@@ -45,8 +54,9 @@ impl RetryService {
             .map_err(|err| RetryError::InvalidRequest(err.to_string()))?;
 
         let message = Message::new(payload).with_id(delivery_request.delivery_id.to_string());
-        let stream_destination =
-            streams::destination_deliveries(tenant_id, delivery_request.destination_id);
+        let stream_destination = self
+            .destination_router
+            .destination_deliveries_stream_key(tenant_id, delivery_request.destination_id)?;
 
         let message_id = self
             .queue

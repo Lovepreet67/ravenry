@@ -1,9 +1,6 @@
-use std::time::Duration;
+use std::{fmt::Debug, time::Duration};
 
-use crate::{
-    keys::ACTIVE_DESTINATION_STREAMS,
-    streams::{destination_deliveries, destination_dlq, destination_outcomes},
-};
+use crate::keys::ACTIVE_DESTINATION_STREAMS;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use redis::{
@@ -18,24 +15,12 @@ pub struct DestinationStream {
     pub destination_id: Uuid,
 }
 
-impl DestinationStream {
-    pub fn delivery_destination(&self) -> String {
-        destination_deliveries(self.tenant_id, self.destination_id)
-    }
-    pub fn outcome_destination(&self) -> String {
-        destination_outcomes(self.tenant_id, self.destination_id)
-    }
-    pub fn dlq_destination(&self) -> String {
-        destination_dlq(self.tenant_id, self.destination_id)
-    }
-}
-
 #[async_trait]
-pub trait DestinationRegistory: Send + Sync {
+pub trait DestinationRegistory: Send + Sync + Debug {
     async fn list_active(&self) -> Result<Vec<DestinationStream>>;
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct RedisDestinationRegistry {
     connection: ConnectionManager,
 }

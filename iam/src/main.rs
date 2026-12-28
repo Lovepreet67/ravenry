@@ -1,6 +1,9 @@
 use anyhow::Context;
 use axum::Router;
-use iam_contracts::auth::jwt::{signer::JwtSigner, verifier::JwtVerifier};
+use iam_contracts::{
+    auth::jwt::{signer::JwtSigner, verifier::JwtVerifier},
+    topology::model::SystemTopologySnapshot,
+};
 use sqlx::postgres::PgPoolOptions;
 use std::{format, sync::Arc};
 use tokio::net::TcpListener;
@@ -16,7 +19,10 @@ use crate::{
         topic::repository::DatabaseTopicRepository, user::repository::DatabaseUserRepository,
     },
     http::router,
-    platform::{projection::resync, redis_provider},
+    platform::{
+        projection::{resync, topology_writer},
+        redis_provider,
+    },
     state::AppState,
 };
 
@@ -27,6 +33,7 @@ pub mod http;
 pub mod platform;
 pub mod shared;
 pub mod state;
+const TOPOLOGY_VERSION: u64 = 1;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -52,6 +59,11 @@ async fn main() -> anyhow::Result<()> {
         Ok(_) => info!("Redis resync successfull"),
         Err(e) => error!("Resync failed with error: {e}"),
     };
+    let topology_snapshot = SystemTopologySnapshot {
+        version: TOPOLOGY_VERSION,
+        topology: Arc::new(config.system_topology.clone()),
+    };
+    topology_writer::write_topology(&mut redis, &topology_snapshot).await?;
 
     // Start background processing.
     let mut outbox_worker = platform::worker::outbox_worker::spawn(

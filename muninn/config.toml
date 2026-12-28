@@ -14,6 +14,12 @@ max_attempts = 10
 [workers]
 processors = 2
 shutdown_grace_secs = 30
+destination_delivery_assignement="all"
+destination_dlq_assignement="all"
+destination_outcome_assignement="all"
+events_assignement="all"
+events_dlq_assignement="all"
+events_error_assignement="all"
 
 [observability]
 http_addr = "0.0.0.0:8080"

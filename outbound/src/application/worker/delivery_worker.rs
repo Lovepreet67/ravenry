@@ -6,7 +6,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use iam_contracts::{destination_delivery::DeliveryRequest, keys, streams};
+use iam_contracts::{destination_delivery::DeliveryRequest, topology::DestinationRouter};
 use metrics::gauge;
 use mimir::names::METRIC_ACTIVE_WORKERS;
 use streamforge::{traits::Queue, Delivery, Message};
@@ -43,6 +43,7 @@ pub struct DeliveryWorkerDeps {
     pub queue: Arc<dyn Queue>,
     pub delivery_service: Arc<DeliveryService>,
     pub delivery_store: Arc<DeliveryStore>,
+    pub destination_router: Arc<DestinationRouter>,
     pub config: Arc<DeliveryWorkerConfig>,
 }
 
@@ -53,6 +54,7 @@ pub struct DeliveryWorker {
     delivery_service: Arc<DeliveryService>,
     delivery_store: Arc<DeliveryStore>,
     config: Arc<DeliveryWorkerConfig>,
+    pub destination_router: Arc<DestinationRouter>,
     token: CancellationToken,
 }
 
@@ -82,6 +84,7 @@ impl DeliveryWorkerHandle {
             queue: deps.queue.clone(),
             delivery_service: deps.delivery_service.clone(),
             delivery_store: deps.delivery_store.clone(),
+            destination_router: deps.destination_router.clone(),
             config: deps.config.clone(),
             token: token.clone(),
         };
@@ -273,9 +276,8 @@ impl WorkerTask for DeliveryWorker {
                     },
                 );
             for ((tenant_id, destination_id), requests) in delivery_requests_by_tenant_destination {
-                let result_stream =
-                    Arc::new(streams::destination_outcomes(tenant_id, destination_id));
-                let retry_set_key = Arc::new(keys::destination_retry(tenant_id, destination_id));
+                let result_stream = Arc::new(self.destination_router.destination_outcomes_stream_key(tenant_id, destination_id)?);
+                let retry_set_key = Arc::new(self.destination_router.destination_retry_set_key(tenant_id, destination_id)?);
                 // Unstarted deliveries remain pending if shutdown is requested.
                 // Tasks already started are joined below before their IDs are ACKed.
                 if token.is_cancelled() {
@@ -331,7 +333,8 @@ impl WorkerTask for DeliveryWorker {
             for ((tenant_id, destination_id), invalid_deliveries) in
                 invalid_deliveries_by_tenant_destination
             {
-                let dlq_key = streams::destination_dlq(tenant_id, destination_id);
+
+                let dlq_key = self.destination_router.destination_dlq_stream_key(tenant_id, destination_id)?;
 
                 if let Err(err) = queue
                     .publish_batch(

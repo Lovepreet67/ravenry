@@ -4,7 +4,7 @@ mod source;
 
 use std::sync::Arc;
 
-use iam_contracts::topic_registory::TopicRegistry;
+use iam_contracts::assignments::TopicAssignment;
 
 use crate::core::inbox::NewInboxMessage;
 use crate::core::{Pipeline, Projector, StreamSource};
@@ -15,9 +15,9 @@ pub struct EventErrorPipeline {
 }
 
 impl EventErrorPipeline {
-    pub fn new(registry: Arc<dyn TopicRegistry>) -> Self {
+    pub fn new(assignments: Arc<TopicAssignment>) -> Self {
         Self {
-            source: Arc::new(source::EventErrorSource::new(registry)),
+            source: Arc::new(source::EventErrorSource::new(assignments)),
             projector: Arc::new(projector::EventErrorsProjector),
         }
     }

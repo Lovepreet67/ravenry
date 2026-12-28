@@ -4,7 +4,7 @@ mod source;
 
 use std::sync::Arc;
 
-use iam_contracts::destination_registory::DestinationRegistory;
+use iam_contracts::assignments::DestinationAssignment;
 
 use crate::core::inbox::NewInboxMessage;
 use crate::core::{Pipeline, Projector, StreamSource};
@@ -15,9 +15,9 @@ pub struct DeliveriesPipeline {
 }
 
 impl DeliveriesPipeline {
-    pub fn new(registry: Arc<dyn DestinationRegistory>) -> Self {
+    pub fn new(assignments: Arc<DestinationAssignment>) -> Self {
         Self {
-            source: Arc::new(source::DeliverySource::new(registry)),
+            source: Arc::new(source::DeliverySource::new(assignments)),
             projector: Arc::new(projector::DeliveriesProjector),
         }
     }

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use iam_contracts::assignments::TopicAssignment;
 use iam_contracts::topic_registory::TopicRegistry; // ADJUST: real import path
 
 use crate::core::StreamSource;
@@ -10,12 +11,12 @@ use crate::error::{Error, Result};
 /// calls this every reconcile interval, so new topics are picked up and
 /// removed ones are dropped without a restart.
 pub struct RegistrySource {
-    registry: Arc<dyn TopicRegistry>,
+    assignments: Arc<TopicAssignment>,
 }
 
 impl RegistrySource {
-    pub fn new(registry: Arc<dyn TopicRegistry>) -> Self {
-        Self { registry }
+    pub fn new(assignments: Arc<TopicAssignment>) -> Self {
+        Self { assignments }
     }
 }
 
@@ -23,11 +24,10 @@ impl RegistrySource {
 impl StreamSource for RegistrySource {
     async fn streams(&self) -> Result<Vec<String>> {
         let active = self
-            .registry
-            .list_active()
+            .assignments
+            .get_assignments()
             .await
-            .map_err(|e| Error::Source(e.to_string()))?;
-
-        Ok(active.iter().map(|t| t.topic_dlq()).collect())
+            .expect("To be updated");
+        Ok(active.iter().map(|t| format!("{}:dlq", t)).collect())
     }
 }

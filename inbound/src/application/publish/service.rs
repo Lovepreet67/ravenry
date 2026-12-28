@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use iam_contracts::topology::EventRouter;
 use metrics::counter;
 use mimir::names;
 use streamforge::{message::Message, traits::Queue};
@@ -13,11 +14,20 @@ use crate::{
 pub struct PublishService {
     queue: Arc<dyn Queue>,
     projections: ProjectionStore,
+    event_router: Arc<EventRouter>,
 }
 
 impl PublishService {
-    pub fn new(queue: Arc<dyn Queue>, projections: ProjectionStore) -> Self {
-        Self { queue, projections }
+    pub fn new(
+        queue: Arc<dyn Queue>,
+        projections: ProjectionStore,
+        event_router: Arc<EventRouter>,
+    ) -> Self {
+        Self {
+            queue,
+            projections,
+            event_router,
+        }
     }
 
     pub async fn publish(
@@ -49,7 +59,7 @@ impl PublishService {
             .with_id(event.event_id.to_string())
             .with_header("tenant_id", tenant_id)
             .with_header("topic_id", topic_id);
-        let destination = iam_contracts::streams::topic_events(tenant_id, topic_id);
+        let destination = self.event_router.event_stream_key(tenant_id, topic_id)?;
 
         let res = self
             .queue

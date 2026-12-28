@@ -1,5 +1,6 @@
 use figment::providers::{Env, Format, Toml};
 use figment::Figment;
+use iam_contracts::assignments::AssignmentStrategy;
 use mimir::config::MimirConfig;
 use serde::Deserialize;
 use streamforge::config::QueueConfig;
@@ -72,12 +73,25 @@ pub struct WorkersConfig {
     /// Processor tasks PER pipeline.
     pub processors: usize,
     pub shutdown_grace_secs: u64,
+    pub destination_delivery_assignement: Option<AssignmentStrategy>,
+    pub destination_dlq_assignement: Option<AssignmentStrategy>,
+    pub destination_outcome_assignement: Option<AssignmentStrategy>,
+    pub events_assignement: Option<AssignmentStrategy>,
+    pub events_dlq_assignement: Option<AssignmentStrategy>,
+    pub events_error_assignement: Option<AssignmentStrategy>,
 }
+
 impl Default for WorkersConfig {
     fn default() -> Self {
         Self {
             processors: 2,
             shutdown_grace_secs: 30,
+            destination_delivery_assignement: None,
+            destination_dlq_assignement: None,
+            destination_outcome_assignement: None,
+            events_assignement: None,
+            events_dlq_assignement: None,
+            events_error_assignement: None,
         }
     }
 }

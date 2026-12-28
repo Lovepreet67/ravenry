@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use iam_contracts::assignments::AssignmentStrategy;
 use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -13,6 +14,7 @@ pub enum AssignmentWorkerMapping {
 pub struct StreamWorkerConfig {
     pub consumer_group: String,
     pub consumer_name_prefix: String,
+    pub assignment: Option<AssignmentStrategy>,
     pub assignment_worker_mapping: AssignmentWorkerMapping,
     pub batch_size: usize,
     pub idle_interval_secs: u64,
@@ -22,6 +24,7 @@ pub struct StreamWorkerConfig {
 pub struct DeliveryWorkerConfig {
     pub consumer_group: String,
     pub consumer_name_prefix: String,
+    pub assignment: Option<AssignmentStrategy>,
     pub assignment_worker_mapping: AssignmentWorkerMapping,
     pub batch_size: usize,
     pub idle_interval_secs: u64,
@@ -30,6 +33,7 @@ pub struct DeliveryWorkerConfig {
 #[derive(Clone, Debug, Deserialize)]
 pub struct RetryWorkerConfig {
     pub batch_size: usize,
+    pub assignment: Option<AssignmentStrategy>,
     pub assignment_worker_mapping: AssignmentWorkerMapping,
     pub idle_interval_millisecs: u64,
 }

@@ -32,3 +32,8 @@ axum = "0.8.9"
 mimir = { path = "../mimir" }
 metrics = "0.24.6"
 anyhow = "1.0.105"
+redis = { version = "1.7.1", features = [
+    "aio",
+    "tokio-comp",
+    "connection-manager",
+] }

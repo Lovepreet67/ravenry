@@ -2,7 +2,6 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use iam_contracts::destination_delivery::DeliveryRequest;
-use iam_contracts::streams::destination_deliveries;
 use serde_json::Value;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -28,13 +27,6 @@ fn decode_and_validate(msg: &InboxMessage) -> Result<(DeliveryRequest, Value), P
     // serde_json::Error -> Invalid via From
     let req: DeliveryRequest = serde_json::from_value(payload.clone())?;
     model::validate(&req).map_err(ProjectError::Invalid)?;
-    let expected = destination_deliveries(req.tenant_id, req.destination_id);
-    if msg.stream_name != expected {
-        return Err(ProjectError::Invalid(format!(
-            "destination delivery {} claims tenant/destination that do not match stream {}",
-            req.delivery_id, msg.stream_name
-        )));
-    }
 
     let snapshot = serde_json::to_value(&*req.destination_config)?;
     Ok((req, snapshot))

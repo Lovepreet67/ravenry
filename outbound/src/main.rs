@@ -8,7 +8,12 @@ use anyhow::{Context, Result};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
-use iam_contracts::topic_registory::{RedisTopicRegistry, TopicRegistry};
+use iam_contracts::{
+    assignments::{DestinationAssignment, TopicAssignment},
+    destination_registory::{DestinationRegistory, RedisDestinationRegistry},
+    topic_registory::{RedisTopicRegistry, TopicRegistry},
+    topology::{DestinationRouter, EventRouter},
+};
 
 use streamforge::factory::build_queue;
 
@@ -54,10 +59,16 @@ async fn main() -> Result<()> {
             .context("failed to connect to delivery store")?,
     );
 
-    let registry: Arc<dyn TopicRegistry> = Arc::new(
+    let topic_registry: Arc<dyn TopicRegistry> = Arc::new(
         RedisTopicRegistry::connect(redis_url)
             .await
             .context("failed to connect to topic registry")?,
+    );
+
+    let destination_registry: Arc<dyn DestinationRegistory> = Arc::new(
+        RedisDestinationRegistry::connect(redis_url)
+            .await
+            .context("failed to connect to destination registry")?,
     );
 
     projections
@@ -78,12 +89,80 @@ async fn main() -> Result<()> {
 
     let delivery_service = Arc::new(DeliveryService::new(publisher.clone()));
 
+    // system topology, assignements rotuers
+    let redis_connection = platform::redis::connect(redis_url).await?;
+    let system_topology = iam_contracts::topology::reader::TopologyReader::new(redis_connection)
+        .get_system_topology()
+        .await?;
+    let event_router = EventRouter::new(system_topology.topology.clone());
+    let destination_router = DestinationRouter::new(system_topology.topology.clone());
+
+    // assignements
+    let delivery_assignement =
+        config
+            .worker
+            .delivery_worker_config
+            .assignment
+            .clone()
+            .map(|assignement| {
+                Arc::new(
+                    DestinationAssignment::new(
+                        assignement.clone(),
+                        system_topology.topology.clone(),
+                        destination_registry.clone(),
+                        destination_router.clone(),
+                    )
+                    .context("failed to initialize Delivery assignment")
+                    .unwrap(),
+                )
+            });
+    let retry_assignement =
+        config
+            .worker
+            .retry_worker_config
+            .assignment
+            .clone()
+            .map(|assignement| {
+                Arc::new(
+                    DestinationAssignment::new(
+                        assignement.clone(),
+                        system_topology.topology.clone(),
+                        destination_registry,
+                        destination_router.clone(),
+                    )
+                    .context("failed to initialize Retry assignment")
+                    .unwrap(),
+                )
+            });
+    let stream_assignment =
+        config
+            .worker
+            .stream_worker_config
+            .assignment
+            .clone()
+            .map(|assignement| {
+                Arc::new(
+                    TopicAssignment::new(
+                        assignement,
+                        system_topology.topology.clone(),
+                        topic_registry.clone(),
+                        event_router.clone(),
+                    )
+                    .context("failed to initialize Stream assignment")
+                    .unwrap(),
+                )
+            });
+
     // ---------------------------------------------------------
 
     let shutdown_token = CancellationToken::new();
     let supervisor = Arc::new(WorkerSupervisor::new(
         Arc::new(config.worker.into()),
-        registry.clone(),
+        stream_assignment,
+        delivery_assignement,
+        retry_assignement,
+        Arc::new(destination_router),
+        Arc::new(event_router),
         delivery_service.clone(),
         projections.clone(),
         delivery_store.clone(),

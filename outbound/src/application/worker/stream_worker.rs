@@ -12,7 +12,7 @@ use crate::{
 use async_trait::async_trait;
 use futures::{stream,StreamExt};
 use iam_contracts::{
-    destination_delivery::DeliveryRequest, events::{EventError, PublishedEvent, PublishedEventDlq}, streams,
+    destination_delivery::DeliveryRequest, events::{EventError, PublishedEvent, PublishedEventDlq}, topology::{DestinationRouter, EventRouter},
 };
 use metrics::gauge;
 use mimir::names::METRIC_ACTIVE_WORKERS;
@@ -42,6 +42,8 @@ pub enum StreamWorkerReport {
 pub struct StreamWorkerDeps {
     pub queue: Arc<dyn Queue>,
     pub projections: Arc<ProjectionStore>,
+    pub destination_router:Arc<DestinationRouter>,
+    pub event_router:Arc<EventRouter>,
     pub delivery_store: Arc<DeliveryStore>,
     pub config: Arc<StreamWorkerConfig>,
 }
@@ -52,6 +54,8 @@ pub struct StreamWorker {
     queue: Arc<dyn Queue>,
     projections: Arc<ProjectionStore>,
     delivery_store: Arc<DeliveryStore>,
+    pub destination_router:Arc<DestinationRouter>,
+    pub event_router:Arc<EventRouter>,
     config: Arc<StreamWorkerConfig>,
 }
 
@@ -81,6 +85,8 @@ impl StreamWorkerHandle {
             projections: deps.projections.clone(),
             delivery_store: deps.delivery_store.clone(),
             config: deps.config.clone(),
+            destination_router:deps.destination_router.clone(),
+            event_router:deps.event_router.clone(),
         };
         let channels = WorkerChannels { cmd_rx, report_tx };
         let task_token = token.clone();
@@ -365,8 +371,8 @@ impl WorkerTask for StreamWorker {
             let mut join_set = JoinSet::new();
             for ((tenant_id,destination_id), dest_deliveries) in destination_id_to_deliveries {
                 let queue = queue.clone();
+                let queue_key = self.destination_router.destination_deliveries_stream_key(tenant_id, destination_id)?;
                 join_set.spawn(async move {
-                    let queue_key = streams::destination_deliveries(tenant_id, destination_id);
                     queue
                         .publish_batch(
                             dest_deliveries
@@ -380,9 +386,8 @@ impl WorkerTask for StreamWorker {
 
                 for ((tenant_id,topic_id),ies) in invalid_events_by_tenant_topic{
                     let queue_t = queue.clone();
-               
+                    let event_dlq_key = self.event_router.event_dlq_stream_key(tenant_id, topic_id).expect("This will be updated later");
                 join_set.spawn(async move {
-                    let event_dlq_key = streams::topic_events_dlq(tenant_id, topic_id);
                     queue_t
                         .publish_batch(
                             ies
@@ -398,7 +403,7 @@ impl WorkerTask for StreamWorker {
                 let messages : Vec<_> = event_errors.into_iter().map(|event_error|{
                     Message::new(serde_json::to_vec( &event_error).expect("can't fail"))
                 }).collect();
-                let queue_key = streams::topic_events_error(tenant_id, topic_id);
+                let queue_key = self.event_router.event_error_stream_key(tenant_id, topic_id).expect("This will be updated later");
                 let queue = queue.clone();
                 join_set.spawn(async move {
                     queue

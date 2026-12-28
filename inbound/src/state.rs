@@ -1,6 +1,9 @@
 use std::{collections::HashSet, sync::Arc};
 
-use iam_contracts::auth::jwt::verifier::JwtVerifier;
+use iam_contracts::{
+    auth::jwt::verifier::JwtVerifier,
+    topology::{DestinationRouter, EventRouter},
+};
 use streamforge::traits::Queue;
 
 use crate::{
@@ -16,4 +19,6 @@ pub struct AppState {
     pub projections: ProjectionStore,
     pub huginn: Arc<HugginService>,
     pub jwt_verifier: Arc<JwtVerifier>,
+    pub event_router: Arc<EventRouter>,
+    pub destination_router: Arc<DestinationRouter>,
 }

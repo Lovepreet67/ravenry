@@ -4,7 +4,7 @@ use figment::{
     Figment,
     providers::{Env, Format, Toml},
 };
-use iam_contracts::auth::config::AuthConfig;
+use iam_contracts::{auth::config::AuthConfig, topology::model::SystemTopology};
 use mimir::config::MimirConfig;
 // src/config.rs
 use serde::Deserialize;
@@ -17,6 +17,8 @@ pub struct Config {
     pub server_port: u16,
     pub auth_config: AuthConfig,
     pub mimir: MimirConfig,
+    #[serde(default)]
+    pub system_topology: SystemTopology,
 }
 
 impl Config {

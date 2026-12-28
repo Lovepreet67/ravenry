@@ -1,10 +1,16 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use crate::platform::{auth::keys::PublicKeyStore, huginn::HugginService};
 use axum::middleware;
-use iam_contracts::auth::jwt::verifier::JwtVerifier;
+use iam_contracts::{
+    auth::jwt::verifier::JwtVerifier,
+    topology::{reader::TopologyReader, DestinationRouter, EventRouter},
+};
 use mimir::http::track;
+use redis::aio::{ConnectionManager, ConnectionManagerConfig};
+use streamforge::QueueError;
 use tokio_util::sync::CancellationToken;
+use tracing::info;
 
 pub mod application;
 pub mod config;
@@ -30,6 +36,23 @@ async fn main() -> anyhow::Result<()> {
     let public_key = PublicKeyStore::fetch(&config.iam.public_key_url).await?;
     let jwt_verifier = JwtVerifier::from_pem(public_key.as_bytes())?;
     let huginn_service = Arc::new(HugginService::new(&config.huginn));
+
+    // first we will read the topology and then we will try to create routers
+    let client = redis::Client::open(config.projection.redis_url.clone())
+        .map_err(|e| QueueError::Connection(e.to_string()))?;
+    let cfg = ConnectionManagerConfig::new()
+        .set_connection_timeout(Some(Duration::from_secs(5)))
+        .set_response_timeout(Some(Duration::from_secs(10)));
+    let connection = ConnectionManager::new_with_config(client, cfg)
+        .await
+        .map_err(|e| QueueError::Connection(e.to_string()))?;
+    let topology_snapshot = TopologyReader::new(connection)
+        .get_system_topology()
+        .await?;
+    info!(topology = ?topology_snapshot, "Topology fetched");
+
+    let event_router = EventRouter::new(topology_snapshot.topology.clone());
+    let destination_router = DestinationRouter::new(topology_snapshot.topology.clone());
     let state = state::AppState {
         config: config.clone(),
         queue,
@@ -37,6 +60,8 @@ async fn main() -> anyhow::Result<()> {
         jwt_verifier: Arc::new(jwt_verifier),
         projections,
         huginn: huginn_service,
+        event_router: Arc::new(event_router),
+        destination_router: Arc::new(destination_router),
     };
 
     let app = transport::http::router::get_router()

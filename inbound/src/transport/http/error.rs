@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
@@ -32,33 +34,49 @@ impl IntoResponse for HttpError {
             Self::Auth(err) => err.into_response(),
 
             Self::Publish(err) => {
-                let (status, message) = match err {
-                    PublishError::TopicNotFound => (StatusCode::NOT_FOUND, "topic not found"),
-                    PublishError::Forbidden => {
-                        (StatusCode::FORBIDDEN, "publishing is not permitted")
+                let (status, message): (StatusCode, Cow<'static, str>) = match err {
+                    PublishError::TopicNotFound => {
+                        (StatusCode::NOT_FOUND, Cow::Borrowed("topic not found"))
                     }
-                    PublishError::InvalidRequest(_) => {
-                        (StatusCode::BAD_REQUEST, "invalid publish request")
-                    }
+                    PublishError::Forbidden => (
+                        StatusCode::FORBIDDEN,
+                        Cow::Borrowed("publishing is not permitted"),
+                    ),
+                    PublishError::InvalidRequest(_) => (
+                        StatusCode::BAD_REQUEST,
+                        Cow::Borrowed("invalid publish request"),
+                    ),
                     PublishError::ProjectionUnavailable | PublishError::QueueUnavailable => (
                         StatusCode::SERVICE_UNAVAILABLE,
-                        "publishing service temporarily unavailable",
+                        Cow::Borrowed("publishing service temporarily unavailable"),
                     ),
+                    PublishError::TopologyError(err) => {
+                        (StatusCode::SERVICE_UNAVAILABLE, Cow::Owned(err.clone()))
+                    }
                 };
 
                 (status, Json(json!({ "error": message }))).into_response()
             }
             Self::Retry(err) => {
-                let (status, message) = match err {
-                    RetryError::Forbidden => (StatusCode::FORBIDDEN, "publishing is not permitted"),
-                    RetryError::InvalidRequest(_) => {
-                        (StatusCode::BAD_REQUEST, "invalid publish request")
+                let (status, message): (StatusCode, Cow<'static, str>) = match err {
+                    RetryError::Forbidden => (
+                        StatusCode::FORBIDDEN,
+                        Cow::Borrowed("publishing is not permitted"),
+                    ),
+                    RetryError::InvalidRequest(_) => (
+                        StatusCode::BAD_REQUEST,
+                        Cow::Borrowed("invalid publish request"),
+                    ),
+                    RetryError::DeliveryNotFound => {
+                        (StatusCode::BAD_REQUEST, Cow::Borrowed("Delivery not found"))
                     }
-                    RetryError::DeliveryNotFound => (StatusCode::BAD_REQUEST, "Delivery not found"),
                     RetryError::QueueUnavailable => (
                         StatusCode::SERVICE_UNAVAILABLE,
-                        "publishing service temporarily unavailable",
+                        Cow::Borrowed("publishing service temporarily unavailable"),
                     ),
+                    RetryError::TopologyError(err) => {
+                        (StatusCode::SERVICE_UNAVAILABLE, Cow::Owned(err.clone()))
+                    }
                 };
 
                 (status, Json(json!({ "error": message }))).into_response()
