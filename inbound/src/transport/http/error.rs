@@ -53,6 +53,13 @@ impl IntoResponse for HttpError {
                     PublishError::TopologyError(err) => {
                         (StatusCode::SERVICE_UNAVAILABLE, Cow::Owned(err.clone()))
                     }
+                    PublishError::Duplicate => (
+                        StatusCode::CONFLICT,
+                        Cow::Owned("Request already exist".into()),
+                    ),
+                    PublishError::Internal(err) => {
+                        (StatusCode::INTERNAL_SERVER_ERROR, Cow::Owned(err))
+                    }
                 };
 
                 (status, Json(json!({ "error": message }))).into_response()
@@ -76,6 +83,13 @@ impl IntoResponse for HttpError {
                     ),
                     RetryError::TopologyError(err) => {
                         (StatusCode::SERVICE_UNAVAILABLE, Cow::Owned(err.clone()))
+                    }
+                    RetryError::Duplicate => (
+                        StatusCode::CONFLICT,
+                        Cow::Owned("Request already exist".into()),
+                    ),
+                    RetryError::Internal(err) => {
+                        (StatusCode::INTERNAL_SERVER_ERROR, Cow::Owned(err))
                     }
                 };
 

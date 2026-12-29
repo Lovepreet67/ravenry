@@ -25,6 +25,7 @@ pub struct Config {
     pub projection: ProjectionConfig,
     pub mimir: MimirConfig,
     pub huginn: HuginnConfig,
+    pub idempotency_key_ttl: u64,
 }
 
 impl Config {

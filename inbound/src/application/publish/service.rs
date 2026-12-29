@@ -13,14 +13,14 @@ use crate::{
 
 pub struct PublishService {
     queue: Arc<dyn Queue>,
-    projections: ProjectionStore,
+    projections: Arc<ProjectionStore>,
     event_router: Arc<EventRouter>,
 }
 
 impl PublishService {
     pub fn new(
         queue: Arc<dyn Queue>,
-        projections: ProjectionStore,
+        projections: Arc<ProjectionStore>,
         event_router: Arc<EventRouter>,
     ) -> Self {
         Self {
@@ -33,6 +33,7 @@ impl PublishService {
     pub async fn publish(
         &self,
         tenant_id: Uuid,
+        idempotency_key: Option<Uuid>,
         command: PublishCommand,
     ) -> Result<String, PublishError> {
         counter!(names::EVENTS_RECEIVED).increment(1);
@@ -61,11 +62,42 @@ impl PublishService {
             .with_header("topic_id", topic_id);
         let destination = self.event_router.event_stream_key(tenant_id, topic_id)?;
 
-        let res = self
+        // if idempotency key is present we will use it
+        let mut redis_idempotency_key = None;
+        if let Some(idempotency_key) = idempotency_key {
+            let idempotency_key_base = self
+                .event_router
+                .event_idempotency_base_key(tenant_id, topic_id)?;
+            redis_idempotency_key = Some(format!("{}:{}", idempotency_key_base, idempotency_key));
+        }
+        if let Some(redis_idempotency_key) = &redis_idempotency_key {
+            if !self
+                .projections
+                .idempotency_check(&redis_idempotency_key)
+                .await?
+            {
+                return Err(PublishError::Duplicate);
+            }
+        }
+
+        let res = match self
             .queue
             .publish(&destination, message)
             .await
-            .map_err(|_| PublishError::QueueUnavailable)?;
+            .map_err(|_| PublishError::QueueUnavailable)
+        {
+            Ok(id) => id,
+            Err(err) => {
+                // we will try to drop the idempotency key
+                if let Some(redis_idempotency_key) = &redis_idempotency_key {
+                    let _ = self
+                        .projections
+                        .drop_idempotency_check(&redis_idempotency_key)
+                        .await;
+                }
+                return Err(err);
+            }
+        };
         counter!(names::EVENTS_PUBLISHED).increment(1);
         Ok(res)
     }

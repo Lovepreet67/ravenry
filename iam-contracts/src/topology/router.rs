@@ -48,6 +48,17 @@ impl EventRouter {
             self.event_stream_key(tenant_id, topic_id)?
         ))
     }
+
+    pub fn event_idempotency_base_key(
+        &self,
+        tenant_id: Uuid,
+        topic_id: Uuid,
+    ) -> Result<String, TopologyError> {
+        Ok(format!(
+            "{}:idempotency",
+            self.event_stream_key(tenant_id, topic_id)?
+        ))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -137,5 +148,15 @@ impl DestinationRouter {
             retry_set_key: format!("{}:retry", base),
             delivery_stream_key: format!("{}:deliveries", base),
         })
+    }
+    pub fn destination_retry_idempotency_base_key(
+        &self,
+        tenant_id: Uuid,
+        destination_id: Uuid,
+    ) -> Result<String, TopologyError> {
+        Ok(format!(
+            "{}:idempotency",
+            self.destination_retry_set_key(tenant_id, destination_id)?
+        ))
     }
 }

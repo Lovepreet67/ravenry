@@ -29,3 +29,33 @@ impl FromRequestParts<AppState> for AuthContext {
         Ok(auth_context)
     }
 }
+
+use axum::http::StatusCode;
+use uuid::Uuid;
+
+pub struct IdempotencyKey(pub Option<Uuid>);
+
+impl<S> FromRequestParts<S> for IdempotencyKey
+where
+    S: Send + Sync,
+{
+    type Rejection = (StatusCode, &'static str);
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        match parts.headers.get("Idempotency-Key") {
+            None => Ok(IdempotencyKey(None)),
+            Some(val) => {
+                let s = val
+                    .to_str()
+                    .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid Idempotency-Key header"))?;
+                let uuid = Uuid::parse_str(s.trim()).map_err(|_| {
+                    (
+                        StatusCode::BAD_REQUEST,
+                        "Idempotency-Key must be a valid UUID",
+                    )
+                })?;
+                Ok(IdempotencyKey(Some(uuid)))
+            }
+        }
+    }
+}
