@@ -17,11 +17,7 @@ impl DeliveryOutcomeSource {
 #[async_trait::async_trait]
 impl StreamSource for DeliveryOutcomeSource {
     async fn streams(&self) -> Result<Vec<String>> {
-        let active = self
-            .assignments
-            .get_assignments()
-            .await
-            .expect("To be updated");
+        let active = self.assignments.get_assignments().await?;
         Ok(active.iter().map(|t| format!("{}:outcomes", t)).collect())
     }
 }

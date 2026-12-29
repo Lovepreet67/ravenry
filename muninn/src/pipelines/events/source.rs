@@ -22,11 +22,7 @@ impl RegistrySource {
 #[async_trait]
 impl StreamSource for RegistrySource {
     async fn streams(&self) -> Result<Vec<String>> {
-        let active: Vec<String> = self
-            .assignments
-            .get_assignments()
-            .await
-            .expect("To be updated");
+        let active: Vec<String> = self.assignments.get_assignments().await?;
         Ok(active)
     }
 }

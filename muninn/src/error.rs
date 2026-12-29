@@ -14,9 +14,13 @@ pub enum Error {
     #[error("inbox message {0} is no longer claimed by this worker")]
     LeaseLost(i64),
 
-    #[error("queue error: {0}")]
-    Queue(String),
-
     #[error("stream source error: {0}")]
     Source(String),
+}
+
+impl From<anyhow::Error> for Error {
+    fn from(err: anyhow::Error) -> Self {
+        // as only pipeline source will do the emit this error
+        Self::Source(format!("{err:#}"))
+    }
 }
