@@ -353,7 +353,8 @@ impl WorkerTask for StreamWorker {
                     let delivery_message = Message::new(delivery_req_serialized)
                         .with_id(DeliveryService::delivery_id(event.event_id, ed.id))
                         .with_header("message_type", "delivery")
-                        .with_header("tenant_id", event.tenant_id);
+                        .with_header("tenant_id", event.tenant_id)
+                        .with_header("destination_id", ed.id);
                     destination_id_to_deliveries
                         .entry((event.tenant_id,ed.id))
                         .or_default()

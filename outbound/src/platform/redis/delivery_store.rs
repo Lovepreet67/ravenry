@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use anyhow::Context;
 use iam_contracts::{destination_delivery::DeliveryRequest, keys::ACTIVE_DESTINATION_STREAMS};
@@ -60,6 +60,39 @@ impl DeliveryStore {
             .query_async::<()>(&mut conn)
             .await
             .with_context(|| format!("failed to ZADD retry entry into {retry_key}"))?;
+
+        Ok(())
+    }
+
+    /// Bulk-adds retry DeliveryRequests to their respective retry ZSETs scored by `score_ms` (epoch millis).
+    pub async fn schedule_retry_batch(
+        &self,
+        retries: &Vec<&(Arc<String>, DeliveryRequest, i64)>,
+    ) -> anyhow::Result<()> {
+        if retries.is_empty() {
+            return Ok(());
+        }
+
+        let mut prepared = Vec::with_capacity(retries.len());
+        for (retry_key, retry_request, score_ms) in retries {
+            let payload = serde_json::to_vec(retry_request).with_context(|| {
+                format!("failed to serialize retry DeliveryRequest for key {retry_key}")
+            })?;
+            prepared.push((retry_key.as_str(), *score_ms, payload));
+        }
+
+        let mut pipe = redis::pipe();
+        for (retry_key, score_ms, payload) in &prepared {
+            pipe.cmd("ZADD")
+                .arg(*retry_key)
+                .arg(*score_ms)
+                .arg(payload.as_slice());
+        }
+
+        let mut conn = self.connection.clone();
+        pipe.query_async::<()>(&mut conn)
+            .await
+            .context("failed to execute bulk ZADD retry pipeline")?;
 
         Ok(())
     }

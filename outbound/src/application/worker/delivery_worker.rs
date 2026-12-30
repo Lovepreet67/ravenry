@@ -37,6 +37,13 @@ pub enum DeliveryReport {
     Idle { worker_id: Uuid, idle_passes: u32 },
 }
 
+pub struct DeliveryRequestResult {
+    delivery_id: String,
+    result_stream: Arc<String>,
+    outcome: Vec<u8>,
+    retry: Option<(Arc<String>, DeliveryRequest, i64)>, // key, request, score
+}
+
 /// Everything a delivery worker needs, bundled so the master can spawn workers.
 #[derive(Clone)]
 pub struct DeliveryWorkerDeps {
@@ -289,8 +296,6 @@ impl WorkerTask for DeliveryWorker {
                         .expect("Will be there")
                         .clone();
                     let delivery_service = delivery_service.clone();
-                    let delivery_store = delivery_store.clone();
-                    let queue = queue.clone();
                     let result_stream = result_stream.clone();
                     let retry_set_key = retry_set_key.clone();
 
@@ -302,28 +307,20 @@ impl WorkerTask for DeliveryWorker {
 
                         let payload = serde_json::to_vec(&outcome)
                             .map_err(|err| anyhow::anyhow!("serialize outcome failed: {err}"))?;
-
-                        queue
-                            .publish(&result_stream, Message::new(payload))
-                            .await
-                            .map_err(|err| anyhow::anyhow!("publish outcome failed: {err}"))?;
-
-                        if outcome.will_retry {
-                            let retry_at = outcome.next_attempt_at.unwrap_or_else(|| {
-                                chrono::Utc::now() + chrono::Duration::seconds(5)
+                        let retry = outcome.will_retry.then(||{
+                            let retry_at = outcome.next_attempt_at.unwrap_or_else(||{
+                                chrono::Utc::now()+chrono::Duration::seconds(5)
                             });
-                            let score_ms = retry_at.timestamp_millis();
-
                             let mut retry_request = request;
                             retry_request.curr_attempt = Some(outcome.attempt + 1);
-
-                            delivery_store
-                                .schedule_retry(&retry_set_key, &retry_request, score_ms)
-                                .await
-                                .map_err(|err| anyhow::anyhow!("schedule_retry failed: {err}"))?;
-                        }
-
-                        Ok::<String, anyhow::Error>(delivery_id)
+                            (retry_set_key,retry_request,retry_at.timestamp_millis())
+                        });
+                        Ok::<DeliveryRequestResult, anyhow::Error>(DeliveryRequestResult {
+                            delivery_id,
+                            result_stream,
+                            outcome: payload,
+                            retry,
+                        })
                     });
                 }
             }
@@ -357,25 +354,44 @@ impl WorkerTask for DeliveryWorker {
 
             let mut tasks_failed = 0usize;
 
-            while let Some(result) = join_set.join_next().await {
-                match result {
-                    Ok(Ok(delivery_id)) => ack_ids.push(delivery_id),
-                    Ok(Err(err)) => {
-                        tasks_failed += 1;
-                        warn!(
-                            error = %err,
-                            "Delivery task failed; leaving its message pending"
-                        );
-                    }
-                    Err(join_err) => {
-                        tasks_failed += 1;
-                        warn!(
-                            error = %join_err,
-                            "Delivery task panicked or was cancelled; leaving its message pending"
-                        );
+            while let Some(first) = join_set.join_next().await {
+                // grab whatever else has already finished, up to 500
+                let mut results = vec![first];
+                while results.len() < (self.config.batch_size/3) {
+                    let Some(next) = join_set.try_join_next() else { break };
+                    results.push(next);
+                }
+
+                let mut done = Vec::with_capacity(results.len());
+                for result in results {
+                    match result {
+                        Ok(Ok(c)) => done.push(c),
+                        Ok(Err(_)) => { tasks_failed += 1; }
+                        Err(err) => { tasks_failed += 1; warn!(error = %err, "Delivery task panicked"); }
                     }
                 }
+
+                // retries first, so an outcome never promises a retry that wasn't stored
+                let retries: Vec<_> = done.iter().filter_map(|c| c.retry.as_ref()).collect();
+                if !retries.is_empty() {
+                    if let Err(err) = delivery_store.schedule_retry_batch(&retries).await {
+                        warn!(error = %err, "Bulk retry failed; leaving chunk pending");
+                        continue; 
+                    }
+                }
+
+                let messages = done
+                    .iter()
+                    .map(|c| (c.result_stream.as_str(), Message::new(c.outcome.clone())))
+                    .collect();
+                if let Err(err) = queue.publish_batch(messages).await {
+                    warn!(error = %err, "Bulk publish failed; leaving chunk pending");
+                    continue;
+                }
+
+                ack_ids.extend(done.into_iter().map(|c| c.delivery_id));
             }
+
 
             if tasks_failed > 0 {
                 warn!(
