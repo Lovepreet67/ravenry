@@ -32,9 +32,14 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(async { mimir_handle.prom.await });
 
     let queue = streamforge::factory::build_queue(&config.queue).await?;
-    let projections =
-        platform::projection_store::ProjectionStore::connect(&config.projection.redis_url).await?;
-    let projections = Arc::new(projections.set_idempotency_key_ttl(config.idempotency_key_ttl));
+    let projections = Arc::new(
+        platform::projection_store::ProjectionStore::new(
+            &config.projection.redis_url,
+            config.idempotency_key_ttl,
+            config.projection_cache_ttl,
+        )
+        .await?,
+    );
 
     let public_key = PublicKeyStore::fetch(&config.iam.public_key_url).await?;
     let jwt_verifier = JwtVerifier::from_pem(public_key.as_bytes())?;
