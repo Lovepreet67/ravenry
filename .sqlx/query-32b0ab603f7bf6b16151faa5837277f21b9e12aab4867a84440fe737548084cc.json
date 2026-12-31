@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO destinations\n                (name, kind, description, destination_url, delivery_timeout_seconds,\n                max_attempts, retry_delay_ms, headers,\n                 tenant_id, created_by, last_updated_by)\n            VALUES ($1, $2::destination_kind, $3, $4, $5, $6, $7, $8, $9, $10, $10)\n            RETURNING id, name, kind as \"kind: DestinationType\", description,\n                destination_url, delivery_timeout_seconds, is_active, tenant_id,\n                max_attempts, retry_delay_ms, headers as \"headers: _\",\n                created_by, last_updated_by, created_at, updated_at\n            ",
+  "query": "UPDATE destinations\n        SET name = $1,\n            description = $2,\n            kind = $3::destination_kind,\n            destination_url = $4,\n            is_active = $5,\n            delivery_timeout_seconds = $6,\n            max_attempts = $7,\n            retry_delay_ms = $8,\n            headers = $9,\n            last_updated_by = $10,\n            max_parallel_requests = $11,\n            cb_failure_threshold = $12,\n            cb_open_duration_ms = $13,\n            cb_half_open_max_requests = $14,\n            updated_at = now()\n        WHERE id = $15 AND tenant_id = $16\n        RETURNING id,\n            name,\n            kind as \"kind: DestinationType\",\n            description,\n            destination_url,\n            delivery_timeout_seconds,\n            is_active,\n            tenant_id,\n            max_attempts,\n            retry_delay_ms,\n            headers as \"headers: _\",\n            max_parallel_requests,\n            cb_failure_threshold,\n            cb_open_duration_ms,\n            cb_half_open_max_requests,\n            created_by,\n            last_updated_by,\n            created_at,\n            updated_at\n        ",
   "describe": {
     "columns": [
       {
@@ -69,21 +69,41 @@
       },
       {
         "ordinal": 11,
+        "name": "max_parallel_requests",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 12,
+        "name": "cb_failure_threshold",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 13,
+        "name": "cb_open_duration_ms",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 14,
+        "name": "cb_half_open_max_requests",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 15,
         "name": "created_by",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 12,
+        "ordinal": 16,
         "name": "last_updated_by",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 13,
+        "ordinal": 17,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 14,
+        "ordinal": 18,
         "name": "updated_at",
         "type_info": "Timestamptz"
       }
@@ -91,6 +111,7 @@
     "parameters": {
       "Left": [
         "Varchar",
+        "Text",
         {
           "Custom": {
             "name": "destination_kind",
@@ -101,14 +122,19 @@
             }
           }
         },
-        "Text",
         "Varchar",
+        "Bool",
         "Int4",
         "Int4",
         "Int4",
         "Jsonb",
+        "Varchar",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
         "Uuid",
-        "Varchar"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -126,8 +152,12 @@
       false,
       false,
       false,
+      false,
+      false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "89a43b7f1ac487ffaace603941433d688db7526894a3541a91f7a405413c4009"
+  "hash": "32b0ab603f7bf6b16151faa5837277f21b9e12aab4867a84440fe737548084cc"
 }

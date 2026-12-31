@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE destinations\n            SET name = $1, description = $2, kind = $3::destination_kind,\n                destination_url = $4, is_active = $5, delivery_timeout_seconds = $6,\n                max_attempts = $7, retry_delay_ms = $8, headers = $9,\n                last_updated_by = $10, updated_at = now()\n            WHERE id = $11 AND tenant_id = $12\n            RETURNING id, name, kind as \"kind: DestinationType\", description,\n                destination_url, delivery_timeout_seconds, is_active, tenant_id,\n                retry_delay_ms, max_attempts, headers as \"headers: _\",\n                created_by, last_updated_by, created_at, updated_at\n            ",
+  "query": "SELECT id, name, kind as \"kind: DestinationType\", description,\n                max_attempts, retry_delay_ms, headers as \"headers: _\",\n                max_parallel_requests, cb_failure_threshold, cb_open_duration_ms, cb_half_open_max_requests,\n                destination_url, delivery_timeout_seconds, is_active, tenant_id,\n\n                created_by, last_updated_by, created_at, updated_at\n            FROM destinations\n            WHERE tenant_id = $1 AND id = $2\n            ",
   "describe": {
     "columns": [
       {
@@ -34,81 +34,82 @@
       },
       {
         "ordinal": 4,
-        "name": "destination_url",
-        "type_info": "Varchar"
-      },
-      {
-        "ordinal": 5,
-        "name": "delivery_timeout_seconds",
-        "type_info": "Int4"
-      },
-      {
-        "ordinal": 6,
-        "name": "is_active",
-        "type_info": "Bool"
-      },
-      {
-        "ordinal": 7,
-        "name": "tenant_id",
-        "type_info": "Uuid"
-      },
-      {
-        "ordinal": 8,
-        "name": "retry_delay_ms",
-        "type_info": "Int4"
-      },
-      {
-        "ordinal": 9,
         "name": "max_attempts",
         "type_info": "Int4"
       },
       {
-        "ordinal": 10,
+        "ordinal": 5,
+        "name": "retry_delay_ms",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
         "name": "headers: _",
         "type_info": "Jsonb"
       },
       {
+        "ordinal": 7,
+        "name": "max_parallel_requests",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "cb_failure_threshold",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
+        "name": "cb_open_duration_ms",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 10,
+        "name": "cb_half_open_max_requests",
+        "type_info": "Int4"
+      },
+      {
         "ordinal": 11,
-        "name": "created_by",
+        "name": "destination_url",
         "type_info": "Varchar"
       },
       {
         "ordinal": 12,
+        "name": "delivery_timeout_seconds",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 13,
+        "name": "is_active",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 14,
+        "name": "tenant_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 15,
+        "name": "created_by",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 16,
         "name": "last_updated_by",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 13,
+        "ordinal": 17,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 14,
+        "ordinal": 18,
         "name": "updated_at",
         "type_info": "Timestamptz"
       }
     ],
     "parameters": {
       "Left": [
-        "Varchar",
-        "Text",
-        {
-          "Custom": {
-            "name": "destination_kind",
-            "kind": {
-              "Enum": [
-                "http"
-              ]
-            }
-          }
-        },
-        "Varchar",
-        "Bool",
-        "Int4",
-        "Int4",
-        "Int4",
-        "Jsonb",
-        "Varchar",
         "Uuid",
         "Uuid"
       ]
@@ -128,8 +129,12 @@
       false,
       false,
       false,
+      false,
+      false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "7fcdbe48be4375f006b940b9cd064ae41b028088a364e9733251674ea315afe5"
+  "hash": "7d4cfd15e26dfa3b09cca08b36aa1e7fe73409367a7319a215a83a7c81e74187"
 }

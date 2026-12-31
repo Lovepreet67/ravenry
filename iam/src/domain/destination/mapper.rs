@@ -17,6 +17,10 @@ impl model::NewDestination {
             retry_delay_ms: req.retry_delay_ms,
             max_attempts: req.max_attempts,
             headers: req.headers,
+            max_parallel_requests: req.max_parallel_requests,
+            cb_failure_threshold: req.cb_failure_threshold,
+            cb_open_duration_ms: req.cb_open_duration_ms,
+            cb_half_open_max_requests: req.cb_half_open_max_requests,
             created_by: created_by.into(),
         }
     }
@@ -34,6 +38,10 @@ impl From<Destination> for dto::Destination {
             retry_delay_ms: value.retry_delay_ms,
             max_attempts: value.max_attempts,
             headers: value.headers,
+            max_parallel_requests: value.max_parallel_requests,
+            cb_failure_threshold: value.cb_failure_threshold,
+            cb_open_duration_ms: value.cb_open_duration_ms,
+            cb_half_open_max_requests: value.cb_half_open_max_requests,
             created_by: value.created_by,
             last_updated_by: value.last_updated_by,
             created_at: value.created_at,
@@ -41,7 +49,6 @@ impl From<Destination> for dto::Destination {
         }
     }
 }
-
 pub fn updated_destination(
     mut existing: Destination,
     update_req: dto::UpdateDestinationRequest,
@@ -52,7 +59,6 @@ pub fn updated_destination(
     if let Some(description) = update_req.description {
         existing.description = Some(description);
     }
-
     if let Some(destination_url) = update_req.destination_url {
         existing.url = destination_url;
     }
@@ -72,7 +78,20 @@ pub fn updated_destination(
         existing.max_attempts = max_attempts;
     }
     if let Some(headers) = update_req.headers {
-        existing.headers = headers
+        existing.headers = headers;
     }
+    if let Some(max_parallel_requests) = update_req.max_parallel_requests {
+        existing.max_parallel_requests = max_parallel_requests;
+    }
+    if let Some(cb_failure_threshold) = update_req.cb_failure_threshold {
+        existing.cb_failure_threshold = cb_failure_threshold;
+    }
+    if let Some(cb_open_duration_ms) = update_req.cb_open_duration_ms {
+        existing.cb_open_duration_ms = cb_open_duration_ms;
+    }
+    if let Some(cb_half_open_max_requests) = update_req.cb_half_open_max_requests {
+        existing.cb_half_open_max_requests = cb_half_open_max_requests;
+    }
+
     existing
 }

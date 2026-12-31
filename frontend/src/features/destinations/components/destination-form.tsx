@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { z } from "zod";
 import {
   useForm,
@@ -96,7 +96,7 @@ function HeadersEditor<TFormValues extends FieldValues>({
   // parent render: doing so can restore headers that the user just removed.
 
   function commitRows(updatedRows: HeaderRow[]) {
-    console.log(updatedRows)
+    console.log(updatedRows);
     setRows(updatedRows);
     setValue(
       headersPath,
@@ -181,6 +181,128 @@ function HeadersEditor<TFormValues extends FieldValues>({
   );
 }
 
+interface AdvancedOptionsSectionProps {
+  hasErrors?: boolean;
+  children: ReactNode;
+}
+
+function AdvancedOptionsSection({
+  hasErrors = false,
+  children,
+}: AdvancedOptionsSectionProps) {
+  // Collapsed by default unless validation errors exist inside advanced fields
+  const [isOpen, setIsOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (hasErrors) {
+      setIsOpen(true);
+    }
+  }, [hasErrors]);
+
+  return (
+    <div className="rounded-lg border border-border">
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen((prev) => !prev)}
+        className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-medium hover:bg-muted/50"
+      >
+        <span>
+          Advanced Options{" "}
+          <span className="text-xs font-normal text-muted-foreground">
+            (Concurrency &amp; Circuit Breaker)
+          </span>
+        </span>
+        <span className="text-xs text-muted-foreground">
+          {isOpen ? "Hide" : "Show"}
+        </span>
+      </button>
+
+      {isOpen && (
+        <div className="space-y-4 border-t border-border p-4">{children}</div>
+      )}
+    </div>
+  );
+}
+
+interface AdvancedFieldsProps<TFormValues extends FieldValues> {
+  register: UseFormRegister<TFormValues>;
+  errors: {
+    max_parallel_requests?: { message?: string };
+    cb_failure_threshold?: { message?: string };
+    cb_open_duration_ms?: { message?: string };
+    cb_half_open_max_requests?: { message?: string };
+  };
+}
+
+function AdvancedFields<TFormValues extends FieldValues>({
+  register,
+  errors,
+}: AdvancedFieldsProps<TFormValues>) {
+  return (
+    <>
+      <div className="space-y-2">
+        <label htmlFor="max_parallel_requests" className="text-sm font-medium">
+          Max Parallel Requests
+        </label>
+        <input
+          id="max_parallel_requests"
+          type="number"
+          min={1}
+          {...register("max_parallel_requests" as Path<TFormValues>)}
+          className={inputClass}
+        />
+        <FieldError message={errors.max_parallel_requests?.message} />
+      </div>
+
+      <div className="space-y-2">
+        <label htmlFor="cb_failure_threshold" className="text-sm font-medium">
+          Circuit Breaker Failure Threshold
+        </label>
+        <input
+          id="cb_failure_threshold"
+          type="number"
+          min={1}
+          {...register("cb_failure_threshold" as Path<TFormValues>)}
+          className={inputClass}
+        />
+        <FieldError message={errors.cb_failure_threshold?.message} />
+      </div>
+
+      <div className="space-y-2">
+        <label htmlFor="cb_open_duration_ms" className="text-sm font-medium">
+          Circuit Breaker Open Duration (ms)
+        </label>
+        <input
+          id="cb_open_duration_ms"
+          type="number"
+          min={1}
+          {...register("cb_open_duration_ms" as Path<TFormValues>)}
+          className={inputClass}
+        />
+        <FieldError message={errors.cb_open_duration_ms?.message} />
+      </div>
+
+      <div className="space-y-2">
+        <label
+          htmlFor="cb_half_open_max_requests"
+          className="text-sm font-medium"
+        >
+          Circuit Breaker Half-Open Max Requests
+        </label>
+        <input
+          id="cb_half_open_max_requests"
+          type="number"
+          min={1}
+          {...register("cb_half_open_max_requests" as Path<TFormValues>)}
+          className={inputClass}
+        />
+        <FieldError message={errors.cb_half_open_max_requests?.message} />
+      </div>
+    </>
+  );
+}
+
 export function DestinationForm(props: Props) {
   if (props.mode === "create") {
     return <CreateForm {...props} />;
@@ -210,8 +332,19 @@ function CreateForm({ onSubmit, isSubmitting, serverError }: CreateProps) {
       retry_delay_ms: 200,
       max_attempts: 2,
       headers: {},
+      max_parallel_requests: 10,
+      cb_failure_threshold: 5,
+      cb_open_duration_ms: 30000,
+      cb_half_open_max_requests: 2,
     },
   });
+
+  const hasAdvancedErrors = Boolean(
+    errors.max_parallel_requests ||
+    errors.cb_failure_threshold ||
+    errors.cb_open_duration_ms ||
+    errors.cb_half_open_max_requests
+  );
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
@@ -310,6 +443,10 @@ function CreateForm({ onSubmit, isSubmitting, serverError }: CreateProps) {
         errorMessage={errors.headers?.message as string | undefined}
       />
 
+      <AdvancedOptionsSection hasErrors={hasAdvancedErrors}>
+        <AdvancedFields register={register} errors={errors} />
+      </AdvancedOptionsSection>
+
       {serverError && (
         <p role="alert" className="text-sm text-red-400">
           {serverError}
@@ -351,6 +488,13 @@ function EditForm({
       headers: initialValues.headers ?? {},
     },
   });
+
+  const hasAdvancedErrors = Boolean(
+    errors.max_parallel_requests ||
+    errors.cb_failure_threshold ||
+    errors.cb_open_duration_ms ||
+    errors.cb_half_open_max_requests
+  );
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
@@ -434,6 +578,10 @@ function EditForm({
         setValue={setValue}
         errorMessage={errors.headers?.message as string | undefined}
       />
+
+      <AdvancedOptionsSection hasErrors={hasAdvancedErrors}>
+        <AdvancedFields register={register} errors={errors} />
+      </AdvancedOptionsSection>
 
       <label className="flex items-center gap-3 text-sm">
         <input

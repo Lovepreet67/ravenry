@@ -3,6 +3,7 @@ export type DestinationType = "http";
 export interface Destination {
   id: string;
   name: string;
+  description?: string | null;
   kind: DestinationType;
   destination_url: string;
   is_active: boolean;
@@ -10,6 +11,10 @@ export interface Destination {
   max_attempts: number;
   retry_delay_ms: number;
   headers: Record<string, string>;
+  max_parallel_requests: number;
+  cb_failure_threshold: number;
+  cb_open_duration_ms: number;
+  cb_half_open_max_requests: number;
   created_by: string;
   last_updated_by: string;
   created_at: string;
@@ -25,6 +30,10 @@ export interface CreateDestinationInput {
   max_attempts: number;
   retry_delay_ms: number;
   headers: Record<string, string>;
+  max_parallel_requests: number;
+  cb_failure_threshold: number;
+  cb_open_duration_ms: number;
+  cb_half_open_max_requests: number;
 }
 
 export interface UpdateDestinationInput {
@@ -37,6 +46,10 @@ export interface UpdateDestinationInput {
   max_attempts?: number;
   retry_delay_ms?: number;
   headers?: Record<string, string>;
+  max_parallel_requests?: number;
+  cb_failure_threshold?: number;
+  cb_open_duration_ms?: number;
+  cb_half_open_max_requests?: number;
 }
 
 export interface DestinationFilters {

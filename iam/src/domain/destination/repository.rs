@@ -2,7 +2,6 @@ use std::{collections::HashMap, fmt::Debug, println};
 
 use iam_contracts::destination::{Destination, DestinationType};
 use sqlx::{PgPool, Postgres, QueryBuilder, types::Json};
-use tracing::{error, info};
 
 use crate::{
     domain::destination::{dto::DestinationFilter, model::NewDestination},
@@ -46,6 +45,10 @@ struct DestinationRow {
     pub created_by: String,
     pub last_updated_by: String,
     pub headers: Json<HashMap<String, String>>,
+    pub max_parallel_requests: i32,
+    pub cb_failure_threshold: i32,
+    pub cb_open_duration_ms: i32,
+    pub cb_half_open_max_requests: i32,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
@@ -66,6 +69,10 @@ impl Into<Destination> for DestinationRow {
             created_by: self.created_by,
             last_updated_by: self.last_updated_by,
             headers: self.headers.0,
+            max_parallel_requests: self.max_parallel_requests as u64,
+            cb_failure_threshold: self.cb_failure_threshold as u64,
+            cb_open_duration_ms: self.cb_open_duration_ms as u64,
+            cb_half_open_max_requests: self.cb_half_open_max_requests as u64,
             created_at: self.created_at,
             updated_at: self.updated_at,
         }
@@ -120,15 +127,17 @@ impl DestinationRepository for DatabaseDestinationRepository {
         let created: DestinationRow = sqlx::query_as!(
             DestinationRow,
             r#"INSERT INTO destinations
-                (name, kind, description, destination_url, delivery_timeout_seconds,
-                max_attempts, retry_delay_ms, headers,
-                 tenant_id, created_by, last_updated_by)
-            VALUES ($1, $2::destination_kind, $3, $4, $5, $6, $7, $8, $9, $10, $10)
-            RETURNING id, name, kind as "kind: DestinationType", description,
-                destination_url, delivery_timeout_seconds, is_active, tenant_id,
-                max_attempts, retry_delay_ms, headers as "headers: _",
-                created_by, last_updated_by, created_at, updated_at
-            "#,
+        (name, kind, description, destination_url, delivery_timeout_seconds,
+        max_attempts, retry_delay_ms, headers,
+        max_parallel_requests, cb_failure_threshold, cb_open_duration_ms, cb_half_open_max_requests,
+        tenant_id, created_by, last_updated_by)
+    VALUES ($1, $2::destination_kind, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)
+    RETURNING id, name, kind as "kind: DestinationType", description,
+        destination_url, delivery_timeout_seconds, is_active, tenant_id,
+        max_attempts, retry_delay_ms, headers as "headers: _",
+        max_parallel_requests, cb_failure_threshold, cb_open_duration_ms, cb_half_open_max_requests,
+        created_by, last_updated_by, created_at, updated_at
+    "#,
             destination.name,
             destination.kind as DestinationType,
             destination.description,
@@ -137,6 +146,10 @@ impl DestinationRepository for DatabaseDestinationRepository {
             destination.max_attempts as i32,
             destination.retry_delay_ms as i32,
             Json(&destination.headers) as _,
+            destination.max_parallel_requests as i32,
+            destination.cb_failure_threshold as i32,
+            destination.cb_open_duration_ms as i32,
+            destination.cb_half_open_max_requests as i32,
             destination.tenant_id,
             destination.created_by,
         )
@@ -157,7 +170,9 @@ impl DestinationRepository for DatabaseDestinationRepository {
             DestinationRow,
             r#"SELECT id, name, kind as "kind: DestinationType", description,
                 max_attempts, retry_delay_ms, headers as "headers: _",
+                max_parallel_requests, cb_failure_threshold, cb_open_duration_ms, cb_half_open_max_requests,
                 destination_url, delivery_timeout_seconds, is_active, tenant_id,
+
                 created_by, last_updated_by, created_at, updated_at
             FROM destinations
             WHERE tenant_id = $1 AND id = $2
@@ -186,7 +201,8 @@ impl DestinationRepository for DatabaseDestinationRepository {
 
         let mut data_qb: QueryBuilder<Postgres> = QueryBuilder::new(
             "SELECT id, name, kind, description, destination_url, \
-            max_attempts, retry_delay_ms, headers, \
+             max_attempts, retry_delay_ms, headers, \
+             max_parallel_requests, cb_failure_threshold, cb_open_duration_ms, cb_half_open_max_requests, \
              delivery_timeout_seconds, is_active, tenant_id, created_by, \
              last_updated_by, created_at, updated_at \
              FROM destinations",
@@ -216,6 +232,7 @@ impl DestinationRepository for DatabaseDestinationRepository {
         let mut data_qb: QueryBuilder<Postgres> = QueryBuilder::new(
             "SELECT id, name, kind, description, destination_url, \
             max_attempts, retry_delay_ms, headers, \
+            max_parallel_requests, cb_failure_threshold, cb_open_duration_ms, cb_half_open_max_requests, \
              delivery_timeout_seconds, is_active, tenant_id, created_by, \
              last_updated_by, created_at, updated_at \
              FROM destinations where tenant_id = ",
@@ -231,22 +248,47 @@ impl DestinationRepository for DatabaseDestinationRepository {
 
         Ok(rows)
     }
-
     async fn update(&self, destination: Destination) -> ApiResult<Destination> {
         let mut tx = self.db_conn.begin().await?;
-        let updated = sqlx::query_as!(
+        let updated: DestinationRow = sqlx::query_as!(
             DestinationRow,
             r#"UPDATE destinations
-            SET name = $1, description = $2, kind = $3::destination_kind,
-                destination_url = $4, is_active = $5, delivery_timeout_seconds = $6,
-                max_attempts = $7, retry_delay_ms = $8, headers = $9,
-                last_updated_by = $10, updated_at = now()
-            WHERE id = $11 AND tenant_id = $12
-            RETURNING id, name, kind as "kind: DestinationType", description,
-                destination_url, delivery_timeout_seconds, is_active, tenant_id,
-                retry_delay_ms, max_attempts, headers as "headers: _",
-                created_by, last_updated_by, created_at, updated_at
-            "#,
+        SET name = $1,
+            description = $2,
+            kind = $3::destination_kind,
+            destination_url = $4,
+            is_active = $5,
+            delivery_timeout_seconds = $6,
+            max_attempts = $7,
+            retry_delay_ms = $8,
+            headers = $9,
+            last_updated_by = $10,
+            max_parallel_requests = $11,
+            cb_failure_threshold = $12,
+            cb_open_duration_ms = $13,
+            cb_half_open_max_requests = $14,
+            updated_at = now()
+        WHERE id = $15 AND tenant_id = $16
+        RETURNING id,
+            name,
+            kind as "kind: DestinationType",
+            description,
+            destination_url,
+            delivery_timeout_seconds,
+            is_active,
+            tenant_id,
+            max_attempts,
+            retry_delay_ms,
+            headers as "headers: _",
+            max_parallel_requests,
+            cb_failure_threshold,
+            cb_open_duration_ms,
+            cb_half_open_max_requests,
+            created_by,
+            last_updated_by,
+            created_at,
+            updated_at
+        "#,
             destination.name,
             destination.description,
             destination.kind as DestinationType,
@@ -257,6 +299,10 @@ impl DestinationRepository for DatabaseDestinationRepository {
             destination.retry_delay_ms as i32,
             Json(&destination.headers) as _,
             destination.last_updated_by,
+            destination.max_parallel_requests as i32,
+            destination.cb_failure_threshold as i32,
+            destination.cb_open_duration_ms as i32,
+            destination.cb_half_open_max_requests as i32,
             destination.id,
             destination.tenant_id,
         )
