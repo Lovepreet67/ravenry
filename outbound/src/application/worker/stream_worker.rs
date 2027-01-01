@@ -7,7 +7,7 @@ use std::{
 
 use super::runner::{WorkerChannels, WorkerCommand, WorkerRunner, WorkerTask};
 use crate::{
-    application::delivery::service::DeliveryService, config::worker::{AssignmentWorkerMapping, StreamWorkerConfig}, platform::{projection_store::ProjectionStore, redis::DeliveryStore},
+    application::{delivery::service::DeliveryService, worker::util::{ScanState, fetch_deliveries}}, config::worker::{AssignmentWorkerMapping, StreamWorkerConfig}, platform::{projection_store::ProjectionStore, redis::DeliveryStore},
 };
 use async_trait::async_trait;
 use futures::{stream,StreamExt};
@@ -48,6 +48,7 @@ pub struct StreamWorkerDeps {
     pub config: Arc<StreamWorkerConfig>,
 }
 
+
 pub struct StreamWorker {
     id: Uuid,
     consumer_name: String,
@@ -57,6 +58,7 @@ pub struct StreamWorker {
     pub destination_router:Arc<DestinationRouter>,
     pub event_router:Arc<EventRouter>,
     config: Arc<StreamWorkerConfig>,
+        scans: HashMap<String, ScanState>,
 }
 
 pub struct StreamWorkerHandle {
@@ -87,6 +89,7 @@ impl StreamWorkerHandle {
             config: deps.config.clone(),
             destination_router:deps.destination_router.clone(),
             event_router:deps.event_router.clone(),
+            scans: HashMap::new()
         };
         let channels = WorkerChannels { cmd_rx, report_tx };
         let task_token = token.clone();
@@ -197,16 +200,15 @@ impl WorkerTask for StreamWorker {
         "Failed to ensure consumer group: {err}"
     ));
             }
-            let deliveries = queue
-                .consume(
-                    &assignment.stream,
-                    stream_kind::groups::STREAM_WORKER,
-                    consumer_name.as_str(),
-                    config.batch_size,
-                    20,
-                )
-                .await
-                .map_err(|err| anyhow::anyhow!("consume failed: {err}"))?;
+            let deliveries = fetch_deliveries(
+                queue.as_ref(),
+                &mut self.scans,
+                &assignment.stream,
+                stream_kind::groups::STREAM_WORKER,
+                consumer_name.as_str(),
+                config.batch_size,
+            )
+            .await?;
             Span::current().record("batch_size", deliveries.len());
             if deliveries.is_empty() {
                 return Ok(false);

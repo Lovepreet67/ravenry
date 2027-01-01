@@ -2,7 +2,9 @@ use async_trait::async_trait;
 use redis::{
     AsyncCommands, Value,
     aio::ConnectionManager,
-    streams::{StreamReadOptions, StreamReadReply},
+    streams::{
+        StreamAutoClaimOptions, StreamAutoClaimReply, StreamKey, StreamReadOptions, StreamReadReply,
+    },
 };
 
 use crate::{
@@ -123,5 +125,37 @@ impl Consumer for RedisStream {
             .map_err(|e| QueueError::Ack(e.to_string()))?;
 
         Ok(())
+    }
+
+    async fn reclaim(
+        &self,
+        destination: &str,
+        group: &str,
+        consumer: &str,
+        min_idle_ms: usize,
+        cursor: &str,
+        count: usize,
+    ) -> Result<(String, Vec<Delivery>)> {
+        let mut conn = self.conn.clone();
+        let reply: StreamAutoClaimReply = conn
+            .xautoclaim_options(
+                destination,
+                group,
+                consumer,
+                min_idle_ms,
+                cursor,
+                StreamAutoClaimOptions::default().count(count),
+            )
+            .await
+            .map_err(|e| QueueError::Consume(e.to_string()))?;
+
+        // reuse the existing decoder
+        let deliveries = decode_reply(StreamReadReply {
+            keys: vec![StreamKey {
+                key: destination.to_string(),
+                ids: reply.claimed,
+            }],
+        })?;
+        Ok((reply.next_stream_id, deliveries))
     }
 }

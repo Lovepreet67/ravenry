@@ -20,11 +20,8 @@ use uuid::Uuid;
 
 use crate::{
     application::{
-        delivery::service::DeliveryService,
-        worker::runner::{WorkerChannels, WorkerCommand, WorkerRunner, WorkerTask},
-    },
-    config::worker::{AssignmentWorkerMapping, DeliveryWorkerConfig},
-    platform::redis::DeliveryStore,
+        delivery::service::DeliveryService, worker::{runner::{WorkerChannels, WorkerCommand, WorkerRunner, WorkerTask}, util::{ScanState, fetch_deliveries}},
+    }, config::worker::{AssignmentWorkerMapping, DeliveryWorkerConfig}, platform::redis::DeliveryStore,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -63,6 +60,7 @@ pub struct DeliveryWorker {
     config: Arc<DeliveryWorkerConfig>,
     pub destination_router: Arc<DestinationRouter>,
     token: CancellationToken,
+    scans: HashMap<String, ScanState>,
 }
 
 pub struct DeliveryWorkerHandle {
@@ -94,6 +92,7 @@ impl DeliveryWorkerHandle {
             destination_router: deps.destination_router.clone(),
             config: deps.config.clone(),
             token: token.clone(),
+            scans:HashMap::new()
         };
 
         let channels = WorkerChannels { cmd_rx, report_tx };
@@ -203,16 +202,15 @@ impl WorkerTask for DeliveryWorker {
                         assignment.stream
                     )
                 })?;
-            let deliveries = queue
-                .consume(
-                    &assignment.stream,
-                    stream_kind::groups::DELIVERY_WORKER,
-                    consumer_name.as_str(),
-                    config.batch_size,
-                    1000,
-                )
-                .await
-                .map_err(|err| anyhow::anyhow!("consume failed: {err}"))?;
+                let deliveries = fetch_deliveries(
+                queue.as_ref(),
+                &mut self.scans,
+                &assignment.stream,
+                stream_kind::groups::DELIVERY_WORKER,
+                consumer_name.as_str(),
+                config.batch_size,
+            )
+            .await?;
 
             Span::current().record("batch_size", deliveries.len());
 
