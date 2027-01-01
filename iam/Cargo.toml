@@ -16,7 +16,7 @@ tokio = { version = "1.53.1", features = ["full"] }
 tower-http = { version = "0.7.1", features = ["trace", "tracing", "cors"] }
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
-uuid = { version = "1.26.1", features = ["serde", "v4"] }
+uuid = { version = "1.26.1", features = ["serde", "v7"] }
 chrono = { version = "0.4.45", features = ["serde"] }
 argon2 = "0.6.0"
 sqlx = { version = "0.8.6", features = [

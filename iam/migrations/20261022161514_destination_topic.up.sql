@@ -3,7 +3,7 @@
 );
 -- Add up migration script here
 CREATE TABLE destinations(
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
     name VARCHAR(255) NOT NULL,
     description TEXT,
     kind destination_kind NOT NULL,
@@ -32,7 +32,7 @@ FOR EACH ROW
 EXECUTE FUNCTION set_updated_at();
 
 CREATE TABLE topics (
-    id UUID PRIMARY KEY default uuid_generate_v4(),
+    id UUID PRIMARY KEY default uuidv7(),
     name varchar(255) NOT NULL,
     description TEXT,
     path varchar(511) NOT NULL,

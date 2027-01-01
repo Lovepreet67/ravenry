@@ -31,7 +31,7 @@ impl DeliveryService {
         &self,
         request: DeliveryRequest,
     ) -> anyhow::Result<DeliveryOutcome> {
-        let attempt_id = Uuid::new_v4();
+        let attempt_id = Uuid::now_v7();
         if let Err(wait) = self.breakers.admit(&*request.destination_config) {
             let attempted_at = Utc::now();
             let mut outcome = DeliveryOutcome {

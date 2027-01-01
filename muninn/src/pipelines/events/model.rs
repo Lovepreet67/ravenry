@@ -34,8 +34,8 @@ mod tests {
 
     fn sample() -> PublishedEvent {
         PublishedEvent::new(
-            Uuid::new_v4(),
-            Uuid::new_v4(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
             None,
             "orders/created".into(),
             serde_json::json!({ "order": 1 }),

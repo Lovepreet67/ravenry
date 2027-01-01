@@ -1,5 +1,4 @@
 -- Add up migration script here
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 CREATE OR REPLACE FUNCTION set_updated_at()
 RETURNS TRIGGER AS $$
@@ -10,7 +9,7 @@ END;
 $$ LANGUAGE plpgsql;
 
 CREATE TABLE IF NOT EXISTS users(
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
     username VARCHAR(256) NOT NULL UNIQUE,
     email VARCHAR(256) NOT NULL UNIQUE,
     full_name varchar(256) NOT NULL,
@@ -26,7 +25,7 @@ EXECUTE FUNCTION set_updated_at();
 
 
 CREATE TABLE IF NOT EXISTS roles(
-    id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
     title VARCHAR(256) NOT NULL,
     slug varchar(256) UNIQUE NOT NULL,
     description TEXT,
@@ -34,7 +33,7 @@ CREATE TABLE IF NOT EXISTS roles(
 );
 
 CREATE TABLE IF NOT EXISTS tenants(
-    id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
     name varchar(256) NOT NULL,
     slug varchar(256) NOT NULL UNIQUE,
     default_role_id uuid NOT NULL,

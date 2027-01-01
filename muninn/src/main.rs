@@ -165,6 +165,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// "<prefix>-<hostname>-<6 random chars>": unique per process.
 fn consumer_name(prefix: &str) -> String {
     let host = std::env::var("HOSTNAME").unwrap_or_else(|_| "local".into());
-    let rand = uuid::Uuid::new_v4().simple().to_string();
+    let rand = uuid::Uuid::now_v7().simple().to_string();
     return format!("{prefix}-{host}-{}", &rand[..6]);
 }

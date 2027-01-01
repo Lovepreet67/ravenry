@@ -184,7 +184,7 @@ impl RetryWorkerMaster {
     }
 
     fn spawn_worker(&mut self, shutdown_token: &CancellationToken) -> Uuid {
-        let id = Uuid::new_v4();
+        let id = Uuid::now_v7();
         let handle = RetryWorkerHandle::spawn(
             id,
             self.delivery_store.clone(),
@@ -430,7 +430,7 @@ mod tests {
     use super::*;
 
     fn w(load: usize) -> (Uuid, usize) {
-        (Uuid::new_v4(), load)
+        (Uuid::now_v7(), load)
     }
 
     #[test]
