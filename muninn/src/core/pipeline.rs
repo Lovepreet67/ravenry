@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use anyhow::bail;
 use async_trait::async_trait;
+use iam_contracts::stream_kind::StreamKind;
 use sqlx::PgConnection;
 
 use super::inbox::{InboxMessage, NewInboxMessage};
@@ -83,7 +84,10 @@ pub trait Pipeline: Send + Sync {
     fn name(&self) -> &'static str;
 
     /// Consumer group shared by all instances, e.g. "persistence-events".
-    fn consumer_group(&self) -> String;
+    fn consumer_group(&self) -> &'static str;
+
+    /// stream kind sahred by all the source streams
+    fn stream_kind(&self) -> StreamKind;
 
     /// Which streams to consume.
     fn source(&self) -> Arc<dyn StreamSource>;

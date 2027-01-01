@@ -1,10 +1,10 @@
 use std::fmt::Debug;
 
-use async_trait::async_trait;
-
 use crate::error::Result;
+use async_trait::async_trait;
+use iam_contracts::stream_kind::StreamKind;
 
 #[async_trait]
 pub trait QueueAdmin: Send + Sync + Debug {
-    async fn ensure_group(&self, destination: &str, group: &str) -> Result<()>;
+    async fn ensure_group(&self, destination: &str, kind: StreamKind) -> Result<()>;
 }

@@ -12,7 +12,6 @@ pub enum AssignmentWorkerMapping {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct StreamWorkerConfig {
-    pub consumer_group: String,
     pub consumer_name_prefix: String,
     pub assignment: Option<AssignmentStrategy>,
     pub assignment_worker_mapping: AssignmentWorkerMapping,
@@ -22,7 +21,6 @@ pub struct StreamWorkerConfig {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct DeliveryWorkerConfig {
-    pub consumer_group: String,
     pub consumer_name_prefix: String,
     pub assignment: Option<AssignmentStrategy>,
     pub assignment_worker_mapping: AssignmentWorkerMapping,

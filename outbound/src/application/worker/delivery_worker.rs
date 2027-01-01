@@ -6,7 +6,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use iam_contracts::{destination_delivery::DeliveryRequest, topology::DestinationRouter};
+use iam_contracts::{destination_delivery::DeliveryRequest, stream_kind, topology::DestinationRouter};
 use metrics::gauge;
 use mimir::names::METRIC_ACTIVE_WORKERS;
 use streamforge::{traits::Queue, Delivery, Message};
@@ -83,7 +83,7 @@ impl DeliveryWorkerHandle {
         let (cmd_tx, cmd_rx) = mpsc::channel(channel_cap);
         let idle_sleep = Duration::from_secs(deps.config.idle_interval_secs);
         let consumer_name = format!("{}_{}", deps.config.consumer_name_prefix, id);
-        let group = deps.config.consumer_group.clone();
+        let group = stream_kind::groups::DELIVERY_WORKER;
 
         let worker = DeliveryWorker {
             id,
@@ -195,7 +195,7 @@ impl WorkerTask for DeliveryWorker {
         async move {
             // ensure that group exist
             queue
-                .ensure_group(&assignment.stream, &config.consumer_group)
+                .ensure_group(&assignment.stream, stream_kind::StreamKind::DestinationDeliveries)
                 .await
                 .map_err(|err| {
                     anyhow::anyhow!(
@@ -206,7 +206,7 @@ impl WorkerTask for DeliveryWorker {
             let deliveries = queue
                 .consume(
                     &assignment.stream,
-                    &config.consumer_group,
+                    stream_kind::groups::DELIVERY_WORKER,
                     consumer_name.as_str(),
                     config.batch_size,
                     1000,
@@ -407,7 +407,7 @@ impl WorkerTask for DeliveryWorker {
                 queue
                     .ack_batch(
                         &assignment.stream,
-                        &config.consumer_group,
+                        stream_kind::groups::DELIVERY_WORKER,
                         ack_refs.as_slice(),
                     )
                     .await

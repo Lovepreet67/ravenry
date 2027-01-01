@@ -5,6 +5,7 @@ mod source;
 use std::sync::Arc;
 
 use iam_contracts::assignments::TopicAssignment;
+use iam_contracts::stream_kind;
 
 use crate::core::inbox::NewInboxMessage;
 use crate::core::{Pipeline, Projector, StreamSource};
@@ -28,8 +29,11 @@ impl Pipeline for EventsDlqPipeline {
         model::SOURCE
     }
 
-    fn consumer_group(&self) -> String {
-        "muninn-persistence-group".into()
+    fn consumer_group(&self) -> &'static str {
+        stream_kind::groups::MUNNIN
+    }
+    fn stream_kind(&self) -> stream_kind::StreamKind {
+        stream_kind::StreamKind::EventsDlq
     }
 
     fn source(&self) -> Arc<dyn StreamSource> {

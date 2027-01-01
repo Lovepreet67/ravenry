@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use iam_contracts::stream_kind::StreamKind;
 use redis::aio::ConnectionManager;
 
 use crate::{
@@ -10,21 +11,23 @@ use super::RedisStream;
 
 #[async_trait]
 impl QueueAdmin for RedisStream {
-    async fn ensure_group(&self, destination: &str, group: &str) -> Result<()> {
+    async fn ensure_group(&self, destination: &str, kind: StreamKind) -> Result<()> {
         let mut conn: ConnectionManager = self.conn.clone();
-
-        let result: std::result::Result<String, redis::RedisError> = redis::cmd("XGROUP")
-            .arg("CREATE")
-            .arg(destination)
-            .arg(group)
-            .arg("0")
-            .arg("MKSTREAM")
-            .query_async(&mut conn)
-            .await;
-        match result {
-            Ok(_) => Ok(()),
-            Err(error) if error.code() == Some("BUSYGROUP") => Ok(()),
-            Err(error) => Err(QueueError::Setup(error.to_string())),
+        for g in kind.groups() {
+            let result: std::result::Result<String, redis::RedisError> = redis::cmd("XGROUP")
+                .arg("CREATE")
+                .arg(destination)
+                .arg(g)
+                .arg("0")
+                .arg("MKSTREAM")
+                .query_async(&mut conn)
+                .await;
+            match result {
+                Err(error) if error.code() == Some("BUSYGROUP") => {}
+                Err(error) => return Err(QueueError::Setup(error.to_string())),
+                _ => {}
+            }
         }
+        Ok(())
     }
 }

@@ -12,7 +12,7 @@ use crate::{
 use async_trait::async_trait;
 use futures::{stream,StreamExt};
 use iam_contracts::{
-    destination_delivery::DeliveryRequest, events::{EventError, PublishedEvent, PublishedEventDlq}, topology::{DestinationRouter, EventRouter},
+    destination_delivery::DeliveryRequest, events::{EventError, PublishedEvent, PublishedEventDlq}, stream_kind, topology::{DestinationRouter, EventRouter},
 };
 use metrics::gauge;
 use mimir::names::METRIC_ACTIVE_WORKERS;
@@ -77,7 +77,7 @@ impl StreamWorkerHandle {
         let (cmd_tx, cmd_rx) = mpsc::channel(channel_cap);
         let idle_sleep = Duration::from_secs(deps.config.idle_interval_secs);
         let consumer_name = format!("{}_{}", deps.config.consumer_name_prefix, id);
-        let group = deps.config.consumer_group.clone();
+        let group = stream_kind::groups::STREAM_WORKER;
         let worker = StreamWorker {
             id,
             consumer_name: consumer_name.clone(),
@@ -189,7 +189,7 @@ impl WorkerTask for StreamWorker {
         async move {
             // ensure that group exist
             if let Err(err) = queue
-                .ensure_group(&assignment.stream, &config.consumer_group)
+                .ensure_group(&assignment.stream, stream_kind::StreamKind::Events)
                 .await
             {
                 error!(err=%err, stream=%&assignment.stream,"Error while creating group");
@@ -200,7 +200,7 @@ impl WorkerTask for StreamWorker {
             let deliveries = queue
                 .consume(
                     &assignment.stream,
-                    &config.consumer_group,
+                    stream_kind::groups::STREAM_WORKER,
                     consumer_name.as_str(),
                     config.batch_size,
                     20,
@@ -455,7 +455,7 @@ impl WorkerTask for StreamWorker {
             match queue
                 .ack_batch(
                     &assignment.stream,
-                    &config.consumer_group,
+                    stream_kind::groups::STREAM_WORKER,
                     ack_deliveries
                         .as_slice(),
                 )

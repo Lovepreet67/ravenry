@@ -6,6 +6,7 @@ pub mod destination_registory;
 pub mod events;
 pub mod keys;
 pub mod serde_helper;
+pub mod stream_kind;
 pub mod tenant;
 pub mod topic;
 pub mod topic_registory;

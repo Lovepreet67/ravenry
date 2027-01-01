@@ -100,21 +100,25 @@ impl Consumer for RedisStream {
     }
 
     async fn ack(&self, destination: &str, group: &str, delivery_id: &str) -> Result<()> {
-        let mut conn = self.conn.clone();
-
-        let _: i64 = conn
-            .xack(destination, group, &[delivery_id])
-            .await
-            .map_err(|e| QueueError::Ack(e.to_string()))?;
-
-        Ok(())
+        self.ack_batch(destination, group, &[delivery_id]).await
     }
 
     async fn ack_batch(&self, destination: &str, group: &str, delivery_ids: &[&str]) -> Result<()> {
+        if delivery_ids.is_empty() {
+            return Ok(());
+        }
+
         let mut conn = self.conn.clone();
 
-        let _: i64 = conn
-            .xack(destination, group, delivery_ids)
+        // Deletes an entry only once every group on the stream has acked it.
+        let _: Vec<i64> = redis::cmd("XACKDEL")
+            .arg(destination)
+            .arg(group)
+            .arg("ACKED")
+            .arg("IDS")
+            .arg(delivery_ids.len())
+            .arg(delivery_ids)
+            .query_async(&mut conn)
             .await
             .map_err(|e| QueueError::Ack(e.to_string()))?;
 

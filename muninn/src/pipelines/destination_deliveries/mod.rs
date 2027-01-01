@@ -5,6 +5,7 @@ mod source;
 use std::sync::Arc;
 
 use iam_contracts::assignments::DestinationAssignment;
+use iam_contracts::stream_kind;
 
 use crate::core::inbox::NewInboxMessage;
 use crate::core::{Pipeline, Projector, StreamSource};
@@ -28,8 +29,12 @@ impl Pipeline for DeliveriesPipeline {
         model::SOURCE
     }
 
-    fn consumer_group(&self) -> String {
-        "munnin-persistence-group".into()
+    fn consumer_group(&self) -> &'static str {
+        stream_kind::groups::MUNNIN
+    }
+
+    fn stream_kind(&self) -> iam_contracts::stream_kind::StreamKind {
+        stream_kind::StreamKind::DestinationDeliveries
     }
 
     fn source(&self) -> Arc<dyn StreamSource> {

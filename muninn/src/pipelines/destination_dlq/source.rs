@@ -18,6 +18,6 @@ impl DeliveryDlqSource {
 impl StreamSource for DeliveryDlqSource {
     async fn streams(&self) -> Result<Vec<String>> {
         let active = self.assignments.get_assignments().await?;
-        Ok(active.iter().map(|t| format!("{}:outcome", t)).collect())
+        Ok(active.iter().map(|t| format!("{}:dlq", t)).collect())
     }
 }

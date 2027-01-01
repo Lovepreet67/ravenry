@@ -34,7 +34,7 @@ pub struct Ingester {
     store: Arc<dyn InboxStore>,
     pipeline: Arc<dyn Pipeline>,
     health: Arc<Health>,
-    group: String,
+    group: &'static str,
     cfg: IngesterConfig,
 }
 
@@ -116,7 +116,11 @@ impl Ingester {
             }
             // Idempotent. Must create the group at the START of the stream
             // (XGROUP CREATE ... 0 MKSTREAM) so history isn't skipped.
-            if let Err(e) = self.queue.ensure_group(&name, &self.group).await {
+            if let Err(e) = self
+                .queue
+                .ensure_group(&name, self.pipeline.stream_kind())
+                .await
+            {
                 warn!(stream = %name, error = %e, "ensure_group failed, retrying next tick");
                 continue;
             }
