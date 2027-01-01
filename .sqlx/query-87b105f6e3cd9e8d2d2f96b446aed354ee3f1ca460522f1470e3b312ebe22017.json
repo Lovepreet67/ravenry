@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO destinations\n                (name, kind, description, destination_url, delivery_timeout_seconds,\n                max_attempts, retry_delay_ms, headers,\n                 tenant_id, created_by, last_updated_by)\n            VALUES ($1, $2::destination_kind, $3, $4, $5, $6, $7, $8, $9, $10, $10)\n            RETURNING id, name, kind as \"kind: DestinationType\", description,\n                destination_url, delivery_timeout_seconds, is_active, tenant_id,\n                max_attempts, retry_delay_ms, headers as \"headers: _\",\n                created_by, last_updated_by, created_at, updated_at\n            ",
+  "query": "INSERT INTO destinations\n        (name, kind, description, destination_url, delivery_timeout_seconds,\n        max_attempts, retry_delay_ms, headers,\n        max_parallel_requests, cb_failure_threshold, cb_open_duration_ms, cb_half_open_max_requests,\n        tenant_id, created_by, last_updated_by)\n    VALUES ($1, $2::destination_kind, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)\n    RETURNING id, name, kind as \"kind: DestinationType\", description,\n        destination_url, delivery_timeout_seconds, is_active, tenant_id,\n        max_attempts, retry_delay_ms, headers as \"headers: _\",\n        max_parallel_requests, cb_failure_threshold, cb_open_duration_ms, cb_half_open_max_requests,\n        created_by, last_updated_by, created_at, updated_at\n    ",
   "describe": {
     "columns": [
       {
@@ -69,21 +69,41 @@
       },
       {
         "ordinal": 11,
+        "name": "max_parallel_requests",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 12,
+        "name": "cb_failure_threshold",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 13,
+        "name": "cb_open_duration_ms",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 14,
+        "name": "cb_half_open_max_requests",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 15,
         "name": "created_by",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 12,
+        "ordinal": 16,
         "name": "last_updated_by",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 13,
+        "ordinal": 17,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 14,
+        "ordinal": 18,
         "name": "updated_at",
         "type_info": "Timestamptz"
       }
@@ -107,6 +127,10 @@
         "Int4",
         "Int4",
         "Jsonb",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
         "Uuid",
         "Varchar"
       ]
@@ -126,8 +150,12 @@
       false,
       false,
       false,
+      false,
+      false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "89a43b7f1ac487ffaace603941433d688db7526894a3541a91f7a405413c4009"
+  "hash": "87b105f6e3cd9e8d2d2f96b446aed354ee3f1ca460522f1470e3b312ebe22017"
 }

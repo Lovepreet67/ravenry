@@ -5,7 +5,7 @@ use sqlx::prelude::{FromRow, Type};
 
 use std::{collections::HashMap, fmt::Display, str::FromStr};
 
-fn deserialize_num_or_string<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+pub fn deserialize_num_or_string<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
     T: FromStr + Deserialize<'de>,
@@ -24,7 +24,7 @@ where
     }
 }
 
-fn deserialize_headers<'de, D>(deserializer: D) -> Result<HashMap<String, String>, D::Error>
+pub fn deserialize_headers<'de, D>(deserializer: D) -> Result<HashMap<String, String>, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -47,6 +47,18 @@ fn default_max_attempts() -> u64 {
 }
 fn default_retry_delay_ms() -> u64 {
     200
+}
+pub fn default_max_parallel_requests() -> u64 {
+    100
+}
+pub fn default_cb_failure_threshold() -> u64 {
+    20
+}
+pub fn default_cb_open_duration_ms() -> u64 {
+    30_000
+}
+pub fn default_cb_half_open_max_requests() -> u64 {
+    1
 }
 
 #[derive(Deserialize, Debug, Serialize, Type, Clone, Copy)]
@@ -81,6 +93,30 @@ pub struct Destination {
     #[sqlx(json)]
     #[serde(default, deserialize_with = "deserialize_headers")]
     pub headers: HashMap<String, String>,
+    /// Max in-flight requests to this destination, per worker process
+    #[serde(
+        default = "default_max_parallel_requests",
+        deserialize_with = "deserialize_num_or_string"
+    )]
+    pub max_parallel_requests: u64,
+    /// Consecutive failures before the circuit opens (0 = disabled)
+    #[serde(
+        default = "default_cb_failure_threshold",
+        deserialize_with = "deserialize_num_or_string"
+    )]
+    pub cb_failure_threshold: u64,
+    /// How long the circuit stays open before probing
+    #[serde(
+        default = "default_cb_open_duration_ms",
+        deserialize_with = "deserialize_num_or_string"
+    )]
+    pub cb_open_duration_ms: u64,
+    /// Probe requests allowed while half-open
+    #[serde(
+        default = "default_cb_half_open_max_requests",
+        deserialize_with = "deserialize_num_or_string"
+    )]
+    pub cb_half_open_max_requests: u64,
     pub created_by: String,
     pub last_updated_by: String,
     pub created_at: chrono::DateTime<Utc>,

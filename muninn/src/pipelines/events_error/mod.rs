@@ -4,7 +4,8 @@ mod source;
 
 use std::sync::Arc;
 
-use iam_contracts::topic_registory::TopicRegistry;
+use iam_contracts::assignments::TopicAssignment;
+use iam_contracts::stream_kind;
 
 use crate::core::inbox::NewInboxMessage;
 use crate::core::{Pipeline, Projector, StreamSource};
@@ -15,9 +16,9 @@ pub struct EventErrorPipeline {
 }
 
 impl EventErrorPipeline {
-    pub fn new(registry: Arc<dyn TopicRegistry>) -> Self {
+    pub fn new(assignments: Arc<TopicAssignment>) -> Self {
         Self {
-            source: Arc::new(source::EventErrorSource::new(registry)),
+            source: Arc::new(source::EventErrorSource::new(assignments)),
             projector: Arc::new(projector::EventErrorsProjector),
         }
     }
@@ -28,8 +29,11 @@ impl Pipeline for EventErrorPipeline {
         model::SOURCE
     }
 
-    fn consumer_group(&self) -> String {
-        "munnin-persistence-group".into()
+    fn consumer_group(&self) -> &'static str {
+        stream_kind::groups::MUNNIN
+    }
+    fn stream_kind(&self) -> stream_kind::StreamKind {
+        stream_kind::StreamKind::EventsError
     }
 
     fn source(&self) -> Arc<dyn StreamSource> {

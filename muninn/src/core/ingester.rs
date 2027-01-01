@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use metrics::{counter, gauge};
 use mimir::{lables, names};
@@ -13,6 +13,10 @@ use super::inbox::{InboxStatus, InboxStore, NewInboxMessage};
 use super::pipeline::Pipeline;
 use crate::error::Result;
 use crate::observability::Health;
+
+const RECLAIM_EVERY: Duration = Duration::from_secs(30);
+const MIN_IDLE_MS: usize = 240_000;
+const DEAD_CONSUMER_MS: usize = 600_000;
 
 #[derive(Debug, Clone)]
 pub struct IngesterConfig {
@@ -34,7 +38,7 @@ pub struct Ingester {
     store: Arc<dyn InboxStore>,
     pipeline: Arc<dyn Pipeline>,
     health: Arc<Health>,
-    group: String,
+    group: &'static str,
     cfg: IngesterConfig,
 }
 
@@ -116,7 +120,11 @@ impl Ingester {
             }
             // Idempotent. Must create the group at the START of the stream
             // (XGROUP CREATE ... 0 MKSTREAM) so history isn't skipped.
-            if let Err(e) = self.queue.ensure_group(&name, &self.group).await {
+            if let Err(e) = self
+                .queue
+                .ensure_group(&name, self.pipeline.stream_kind())
+                .await
+            {
                 warn!(stream = %name, error = %e, "ensure_group failed, retrying next tick");
                 continue;
             }
@@ -130,26 +138,69 @@ impl Ingester {
 
     async fn read_loop(self: Arc<Self>, stream: String, token: CancellationToken) {
         let pipeline = self.pipeline.name();
+        let mut cursor = String::from("0-0");
+        let mut last_scan: Option<Instant> = None; // None => scan at startup
 
         while !token.is_cancelled() {
-            let deliveries = match self
-                .queue
-                .consume(
-                    &stream,
-                    &self.group,
-                    &self.cfg.consumer_name,
-                    self.cfg.batch_size,
-                    self.cfg.block_ms,
-                )
-                .await
-            {
-                Ok(d) => d,
-                Err(e) => {
-                    warn!(pipeline, stream = %stream, error = %e, "consume failed");
-                    sleep_or_cancel(&token, Duration::from_secs(1)).await;
-                    continue;
+            let mut deliveries = Vec::new();
+            // 1. Take over entries left pending by dead consumers.
+            if last_scan.map_or(true, |t| t.elapsed() >= RECLAIM_EVERY) {
+                match self
+                    .queue
+                    .reclaim(
+                        &stream,
+                        &self.group,
+                        &self.cfg.consumer_name,
+                        MIN_IDLE_MS,
+                        &cursor,
+                        self.cfg.batch_size,
+                    )
+                    .await
+                {
+                    Ok((next, claimed)) => {
+                        cursor = next;
+                        deliveries = claimed;
+                        if cursor == "0-0" {
+                            // full pass done
+                            if let Err(e) = self
+                                .queue
+                                .remove_dead_consumers(&stream, &self.group, DEAD_CONSUMER_MS)
+                                .await
+                            {
+                                warn!(pipeline, stream = %stream, error = %e, "consumer cleanup failed");
+                            }
+                            last_scan = Some(Instant::now());
+                        }
+                    }
+                    Err(e) => {
+                        warn!(pipeline, stream = %stream, error = %e, "reclaim failed");
+                        last_scan = Some(Instant::now());
+                    }
                 }
-            };
+            }
+
+            // 2. Nothing reclaimed: read new entries.
+            if deliveries.is_empty() {
+                deliveries = match self
+                    .queue
+                    .consume(
+                        &stream,
+                        &self.group,
+                        &self.cfg.consumer_name,
+                        self.cfg.batch_size,
+                        self.cfg.block_ms,
+                    )
+                    .await
+                {
+                    Ok(d) => d,
+                    Err(e) => {
+                        warn!(pipeline, stream = %stream, error = %e, "consume failed");
+                        sleep_or_cancel(&token, Duration::from_secs(1)).await;
+                        continue;
+                    }
+                };
+            }
+
             if deliveries.is_empty() {
                 continue;
             }

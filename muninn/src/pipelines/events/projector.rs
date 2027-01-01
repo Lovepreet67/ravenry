@@ -1,6 +1,5 @@
 use async_trait::async_trait;
 use iam_contracts::events::PublishedEvent;
-use iam_contracts::streams::topic_events;
 use sqlx::PgConnection;
 
 use crate::core::inbox::InboxMessage;
@@ -17,16 +16,6 @@ fn decode_and_validate(msg: &InboxMessage) -> Result<PublishedEvent, ProjectErro
 
     // A deserialize failure maps to Invalid via From<serde_json::Error>.
     let event: PublishedEvent = serde_json::from_value(payload.clone())?;
-
-    // Tenant isolation: a mismatch means a misrouted or forged message,
-    // so it is quarantined, not stored.
-    let expected = topic_events(event.tenant_id, event.topic_id);
-    if msg.stream_name != expected {
-        return Err(ProjectError::Invalid(format!(
-            "event {} claims tenant/topic that do not match stream {}",
-            event.event_id, msg.stream_name
-        )));
-    }
     Ok(event)
 }
 

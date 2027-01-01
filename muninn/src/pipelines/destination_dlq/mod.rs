@@ -4,7 +4,8 @@ mod source;
 
 use std::sync::Arc;
 
-use iam_contracts::destination_registory::DestinationRegistory;
+use iam_contracts::assignments::DestinationAssignment;
+use iam_contracts::stream_kind;
 
 use crate::core::inbox::NewInboxMessage;
 use crate::core::{Pipeline, Projector, StreamSource};
@@ -15,9 +16,9 @@ pub struct DeliveryDlqPipeline {
 }
 
 impl DeliveryDlqPipeline {
-    pub fn new(registry: Arc<dyn DestinationRegistory>) -> Self {
+    pub fn new(assignments: Arc<DestinationAssignment>) -> Self {
         Self {
-            source: Arc::new(source::DeliveryDlqSource::new(registry)),
+            source: Arc::new(source::DeliveryDlqSource::new(assignments)),
             projector: Arc::new(projector::DeliveryDlqProjector),
         }
     }
@@ -28,8 +29,11 @@ impl Pipeline for DeliveryDlqPipeline {
         model::SOURCE
     }
 
-    fn consumer_group(&self) -> String {
-        "munnin-persistence-group".into()
+    fn consumer_group(&self) -> &'static str {
+        stream_kind::groups::MUNNIN
+    }
+    fn stream_kind(&self) -> stream_kind::StreamKind {
+        stream_kind::StreamKind::DestinationDlq
     }
 
     fn source(&self) -> Arc<dyn StreamSource> {

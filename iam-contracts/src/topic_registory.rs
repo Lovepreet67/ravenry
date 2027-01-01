@@ -1,9 +1,6 @@
-use std::time::Duration;
+use std::{fmt::Debug, time::Duration};
 
-use crate::{
-    keys::ACTIVE_TOPIC_STREAMS,
-    streams::{topic_events, topic_events_dlq, topic_events_error},
-};
+use crate::keys::ACTIVE_TOPIC_STREAMS;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use redis::{
@@ -18,24 +15,12 @@ pub struct TopicStream {
     pub topic_id: Uuid,
 }
 
-impl TopicStream {
-    pub fn topic_events(&self) -> String {
-        topic_events(self.tenant_id, self.topic_id)
-    }
-    pub fn topic_dlq(&self) -> String {
-        topic_events_dlq(self.tenant_id, self.topic_id)
-    }
-    pub fn topic_error(&self) -> String {
-        topic_events_error(self.tenant_id, self.topic_id)
-    }
-}
-
 #[async_trait]
-pub trait TopicRegistry: Send + Sync {
+pub trait TopicRegistry: Send + Sync + Debug {
     async fn list_active(&self) -> Result<Vec<TopicStream>>;
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct RedisTopicRegistry {
     connection: ConnectionManager,
 }

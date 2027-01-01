@@ -34,10 +34,10 @@ mod tests {
 
     fn sample() -> PublishedEventDlq {
         PublishedEventDlq::new(
-            Uuid::new_v4(),
+            Uuid::now_v7(),
             Some("working".into()),
-            Uuid::new_v4(),
-            Uuid::new_v4(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
             "Error Invalid json".into(),
         )
     }

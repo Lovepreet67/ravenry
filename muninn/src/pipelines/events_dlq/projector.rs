@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use iam_contracts::events::PublishedEventDlq;
-use iam_contracts::streams::topic_events_dlq;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -19,14 +18,6 @@ fn decode_and_validate(msg: &InboxMessage) -> Result<PublishedEventDlq, ProjectE
         .ok_or_else(|| ProjectError::Invalid("inbox row has no payload".into()))?;
 
     let event: PublishedEventDlq = serde_json::from_value(payload.clone())?;
-
-    let expected = topic_events_dlq(event.tenant_id, event.topic_id);
-    if msg.stream_name != expected {
-        return Err(ProjectError::Invalid(format!(
-            "event dlq {} claims tenant/topic that do not match stream {}",
-            event.event_id, msg.stream_name
-        )));
-    }
     Ok(event)
 }
 

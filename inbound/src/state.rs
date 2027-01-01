@@ -1,19 +1,18 @@
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 
 use iam_contracts::auth::jwt::verifier::JwtVerifier;
-use streamforge::traits::Queue;
 
 use crate::{
+    application::{publish::service::PublishService, retry::service::RetryService},
     config::Config,
-    platform::{huginn::HugginService, projection_store::ProjectionStore},
+    platform::projection_store::ProjectionStore,
 };
 
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<Config>,
-    pub queue: Arc<dyn Queue>,
-    pub publish_roles: Arc<HashSet<String>>,
-    pub projections: ProjectionStore,
-    pub huginn: Arc<HugginService>,
+    pub projections: Arc<ProjectionStore>,
     pub jwt_verifier: Arc<JwtVerifier>,
+    pub publish_service: Arc<PublishService>,
+    pub retry_service: Arc<RetryService>,
 }

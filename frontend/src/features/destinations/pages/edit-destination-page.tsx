@@ -24,8 +24,6 @@ export function EditDestinationPage() {
 
   const mutation = useMutation({
     mutationFn: (values: UpdateDestinationFormValues) => {
-      console.log("mutation value");
-      console.log(values);
       return updateDestination(tenantId, destinationId, {
         name: values.name.trim(),
         kind: values.kind,
@@ -34,7 +32,11 @@ export function EditDestinationPage() {
         retry_delay_ms: values.retry_delay_ms,
         max_attempts: values.max_attempts,
         is_active: values.is_active,
-        headers: values.headers
+        headers: values.headers,
+        max_parallel_requests: values.max_parallel_requests,
+        cb_failure_threshold: values.cb_failure_threshold,
+        cb_open_duration_ms: values.cb_open_duration_ms,
+        cb_half_open_max_requests: values.cb_half_open_max_requests,
       })
     },
     onSuccess: async () => {
@@ -126,6 +128,10 @@ export function EditDestinationPage() {
             max_attempts: destination.max_attempts,
             is_active: destination.is_active,
             headers: destination.headers ?? {},
+            max_parallel_requests: destination.max_parallel_requests,
+            cb_failure_threshold: destination.cb_failure_threshold,
+            cb_half_open_max_requests: destination.cb_half_open_max_requests,
+            cb_open_duration_ms: destination.cb_open_duration_ms
           }}
           onSubmit={handleSubmit}
           isSubmitting={mutation.isPending}

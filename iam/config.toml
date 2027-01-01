@@ -9,3 +9,8 @@ enabled = true
 environment = "production"
 endpoint = "http://otel-collector:4318"
 sample_ratio = 1.0
+
+[system_topology.stream_topology]
+static.key = "test_queue"
+[system_topology.delivery_topology]
+static.key = "test_queue2"

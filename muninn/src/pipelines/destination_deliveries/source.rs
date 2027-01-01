@@ -1,27 +1,23 @@
 use std::sync::Arc;
 
-use crate::error::{Error, Result};
-use iam_contracts::destination_registory::DestinationRegistory;
+use crate::error::Result;
+use iam_contracts::assignments::DestinationAssignment;
 
 use crate::core::StreamSource;
 
 pub struct DeliverySource {
-    registry: Arc<dyn DestinationRegistory>,
+    assignments: Arc<DestinationAssignment>,
 }
 impl DeliverySource {
-    pub fn new(registry: Arc<dyn DestinationRegistory>) -> Self {
-        Self { registry }
+    pub fn new(assignments: Arc<DestinationAssignment>) -> Self {
+        Self { assignments }
     }
 }
 
 #[async_trait::async_trait]
 impl StreamSource for DeliverySource {
     async fn streams(&self) -> Result<Vec<String>> {
-        let active = self
-            .registry
-            .list_active()
-            .await
-            .map_err(|e| Error::Source(e.to_string()))?;
-        Ok(active.iter().map(|d| d.delivery_destination()).collect())
+        let active = self.assignments.get_assignments().await?;
+        Ok(active.iter().map(|t| format!("{}:deliveries", t)).collect())
     }
 }

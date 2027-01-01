@@ -19,6 +19,22 @@ export const createDestinationSchema = z.object({
     .int("Max attempts must be a whole number")
     .min(1, "Attempts must be at least 1 second"),
   headers: headersSchema,
+  max_parallel_requests: z.coerce
+    .number()
+    .int("value must be a whole number")
+    .min(1, "value must be at least 1"),
+  cb_failure_threshold: z.coerce
+    .number()
+    .int("value must be a whole number")
+    .min(1, "value must be at least 1"),
+  cb_open_duration_ms: z.coerce
+    .number()
+    .int("value must be a whole number")
+    .min(1, "value must be at least 1"),
+  cb_half_open_max_requests: z.coerce
+    .number()
+    .int("value must be a whole number")
+    .min(1, "value must be at least 1"),
 });
 
 export const updateDestinationSchema = z.object({
@@ -38,6 +54,22 @@ export const updateDestinationSchema = z.object({
     .min(1, "Attempts must be at least 1 second"),
   is_active: z.boolean(),
   headers: headersSchema,
+  max_parallel_requests: z.coerce
+    .number()
+    .int("value must be a whole number")
+    .min(1, "value must be at least 1"),
+  cb_failure_threshold: z.coerce
+    .number()
+    .int("value must be a whole number")
+    .min(1, "value must be at least 1"),
+  cb_open_duration_ms: z.coerce
+    .number()
+    .int("value must be a whole number")
+    .min(1, "value must be at least 1"),
+  cb_half_open_max_requests: z.coerce
+    .number()
+    .int("value must be a whole number")
+    .min(1, "value must be at least 1"),
 });
 
 export type CreateDestinationFormValues = z.infer<

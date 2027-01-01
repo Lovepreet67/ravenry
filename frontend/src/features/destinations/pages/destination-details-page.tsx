@@ -74,11 +74,10 @@ export function DestinationDetailsPage() {
             Destination details and delivery configuration.
           </p>
           <span
-            className={`mt-3 inline-flex rounded-full border px-2.5 py-1 text-xs ${
-              destination.is_active
-                ? "border-emerald-500/30 text-emerald-400"
-                : "border-border text-muted-foreground"
-            }`}
+            className={`mt-3 inline-flex rounded-full border px-2.5 py-1 text-xs ${destination.is_active
+              ? "border-emerald-500/30 text-emerald-400"
+              : "border-border text-muted-foreground"
+              }`}
           >
             {destination.is_active ? "Active" : "Inactive"}
           </span>
@@ -145,6 +144,46 @@ export function DestinationDetailsPage() {
             <p className="text-xs text-muted-foreground">Status</p>
             <p className="mt-1 text-sm font-medium">
               {destination.is_active ? "Active" : "Inactive"}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section className="space-y-6 rounded-xl border border-border bg-card p-6">
+        <h2 className="text-lg font-semibold">Concurrency &amp; circuit breaker</h2>
+
+        <div className="grid gap-6 sm:grid-cols-2">
+          <div>
+            <p className="text-xs text-muted-foreground">Max parallel requests</p>
+            <p className="mt-1 text-sm font-medium">
+              {destination.max_parallel_requests}
+            </p>
+          </div>
+
+          <div>
+            <p className="text-xs text-muted-foreground">
+              Circuit breaker failure threshold
+            </p>
+            <p className="mt-1 text-sm font-medium">
+              {destination.cb_failure_threshold}
+            </p>
+          </div>
+
+          <div>
+            <p className="text-xs text-muted-foreground">
+              Circuit breaker open duration
+            </p>
+            <p className="mt-1 text-sm font-medium">
+              {destination.cb_open_duration_ms} ms
+            </p>
+          </div>
+
+          <div>
+            <p className="text-xs text-muted-foreground">
+              Circuit breaker half-open max requests
+            </p>
+            <p className="mt-1 text-sm font-medium">
+              {destination.cb_half_open_max_requests}
             </p>
           </div>
         </div>

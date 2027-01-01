@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use super::model::{InboxMessage, NewInboxMessage};
 use super::store::InboxStore;
+use crate::core::inbox::model::FailureUpdate;
 use crate::error::{Error, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -116,6 +117,48 @@ impl InboxStore for PgInboxStore {
         // RETURNING order is not guaranteed.
         rows.sort_by_key(|r| r.id);
         Ok(rows)
+    }
+
+    async fn apply_failures(&self, updates: &[FailureUpdate]) -> Result<u64> {
+        if updates.is_empty() {
+            return Ok(0);
+        }
+        let ids: Vec<i64> = updates.iter().map(|u| u.id).collect();
+        let statuses: Vec<&str> = updates.iter().map(|u| u.status).collect();
+        let attempts: Vec<i32> = updates.iter().map(|u| u.attempts_inc).collect();
+        let deferrals: Vec<i32> = updates.iter().map(|u| u.deferrals_inc).collect();
+        let available: Vec<Option<DateTime<Utc>>> =
+            updates.iter().map(|u| u.available_at).collect();
+        let errors: Vec<&str> = updates.iter().map(|u| u.error.as_str()).collect();
+
+        let res = sqlx::query(
+            r#"
+        UPDATE inbox_messages AS m
+           SET status       = u.status,
+               attempts     = m.attempts + u.attempts_inc,
+               deferrals    = m.deferrals + u.deferrals_inc,
+               available_at = COALESCE(u.available_at, m.available_at),
+               last_error   = u.error,
+               processed_at = CASE WHEN u.status = 'pending'
+                                   THEN m.processed_at ELSE NOW() END,
+               locked_by    = NULL,
+               locked_until = NULL
+          FROM UNNEST($1::int8[], $2::text[], $3::int4[],
+                      $4::int4[], $5::timestamptz[], $6::text[])
+               AS u(id, status, attempts_inc, deferrals_inc, available_at, error)
+         WHERE m.id = u.id AND m.status = 'processing'
+        "#,
+        )
+        .bind(&ids)
+        .bind(&statuses)
+        .bind(&attempts)
+        .bind(&deferrals)
+        .bind(&available)
+        .bind(&errors)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(res.rows_affected())
     }
 
     async fn schedule_retry(

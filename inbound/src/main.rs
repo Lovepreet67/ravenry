@@ -1,10 +1,19 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
-use crate::platform::{auth::keys::PublicKeyStore, huginn::HugginService};
+use crate::{
+    application::{publish::service::PublishService, retry::service::RetryService},
+    platform::{auth::keys::PublicKeyStore, huginn::HugginService},
+};
 use axum::middleware;
-use iam_contracts::auth::jwt::verifier::JwtVerifier;
+use iam_contracts::{
+    auth::jwt::verifier::JwtVerifier,
+    topology::{reader::TopologyReader, DestinationRouter, EventRouter},
+};
 use mimir::http::track;
+use redis::aio::{ConnectionManager, ConnectionManagerConfig};
+use streamforge::QueueError;
 use tokio_util::sync::CancellationToken;
+use tracing::info;
 
 pub mod application;
 pub mod config;
@@ -23,20 +32,52 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(async { mimir_handle.prom.await });
 
     let queue = streamforge::factory::build_queue(&config.queue).await?;
-    let projections =
-        platform::projection_store::ProjectionStore::connect(&config.projection.redis_url).await?;
+    let projections = Arc::new(
+        platform::projection_store::ProjectionStore::new(
+            &config.projection.redis_url,
+            config.idempotency_key_ttl,
+            config.projection_cache_ttl,
+        )
+        .await?,
+    );
 
-    let publish_roles = config.iam.publish_roles.iter().cloned().collect();
     let public_key = PublicKeyStore::fetch(&config.iam.public_key_url).await?;
     let jwt_verifier = JwtVerifier::from_pem(public_key.as_bytes())?;
     let huginn_service = Arc::new(HugginService::new(&config.huginn));
+
+    // first we will read the topology and then we will try to create routers
+    let client = redis::Client::open(config.projection.redis_url.clone())
+        .map_err(|e| QueueError::Connection(e.to_string()))?;
+    let cfg = ConnectionManagerConfig::new()
+        .set_connection_timeout(Some(Duration::from_secs(5)))
+        .set_response_timeout(Some(Duration::from_secs(10)));
+    let connection = ConnectionManager::new_with_config(client, cfg)
+        .await
+        .map_err(|e| QueueError::Connection(e.to_string()))?;
+    let topology_snapshot = TopologyReader::new(connection)
+        .get_system_topology()
+        .await?;
+    info!(topology = ?topology_snapshot, "Topology fetched");
+
+    let event_router = Arc::new(EventRouter::new(topology_snapshot.topology.clone()));
+    let destination_router = Arc::new(DestinationRouter::new(topology_snapshot.topology.clone()));
+    let publish_service = Arc::new(PublishService::new(
+        queue.clone(),
+        projections.clone(),
+        event_router.clone(),
+    ));
+    let retry_service = Arc::new(RetryService::new(
+        queue,
+        huginn_service,
+        projections.clone(),
+        destination_router,
+    ));
     let state = state::AppState {
         config: config.clone(),
-        queue,
-        publish_roles: Arc::new(publish_roles),
         jwt_verifier: Arc::new(jwt_verifier),
         projections,
-        huginn: huginn_service,
+        publish_service,
+        retry_service,
     };
 
     let app = transport::http::router::get_router()

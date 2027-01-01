@@ -83,7 +83,7 @@ mod tests {
     fn cursor_roundtrip() {
         let c = Cursor {
             ts: Utc::now(),
-            id: Uuid::new_v4(),
+            id: Uuid::now_v7(),
         };
         assert_eq!(Cursor::decode(&c.encode()).unwrap(), c);
     }
@@ -106,7 +106,7 @@ mod tests {
     #[test]
     fn extra_row_becomes_next_cursor() {
         let rows: Vec<(DateTime<Utc>, Uuid)> =
-            (0..3).map(|_| (Utc::now(), Uuid::new_v4())).collect();
+            (0..3).map(|_| (Utc::now(), Uuid::now_v7())).collect();
         let page = Page::from_fetched(rows.clone(), 2, |r| Cursor { ts: r.0, id: r.1 });
         assert_eq!(page.items.len(), 2);
         assert!(page.next_cursor.is_some());

@@ -46,9 +46,9 @@ CREATE INDEX idx_inbox_claim
     WHERE status = 'pending';
 
 -- Reaper: find expired leases.
-CREATE INDEX idx_inbox_stale
+CREATE INDEX idx_inbox_lease
     ON inbox_messages (locked_until)
-    WHERE status = 'processing';
+    WHERE locked_until IS NOT NULL;
 
 -- Operators: inspect failures and quarantined messages.
 CREATE INDEX idx_inbox_attention

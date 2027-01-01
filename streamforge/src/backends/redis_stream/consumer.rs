@@ -2,7 +2,9 @@ use async_trait::async_trait;
 use redis::{
     AsyncCommands, Value,
     aio::ConnectionManager,
-    streams::{StreamReadOptions, StreamReadReply},
+    streams::{
+        StreamAutoClaimOptions, StreamAutoClaimReply, StreamKey, StreamReadOptions, StreamReadReply,
+    },
 };
 
 use crate::{
@@ -100,24 +102,60 @@ impl Consumer for RedisStream {
     }
 
     async fn ack(&self, destination: &str, group: &str, delivery_id: &str) -> Result<()> {
+        self.ack_batch(destination, group, &[delivery_id]).await
+    }
+
+    async fn ack_batch(&self, destination: &str, group: &str, delivery_ids: &[&str]) -> Result<()> {
+        if delivery_ids.is_empty() {
+            return Ok(());
+        }
+
         let mut conn = self.conn.clone();
 
-        let _: i64 = conn
-            .xack(destination, group, &[delivery_id])
+        // Deletes an entry only once every group on the stream has acked it.
+        let _: Vec<i64> = redis::cmd("XACKDEL")
+            .arg(destination)
+            .arg(group)
+            .arg("ACKED")
+            .arg("IDS")
+            .arg(delivery_ids.len())
+            .arg(delivery_ids)
+            .query_async(&mut conn)
             .await
             .map_err(|e| QueueError::Ack(e.to_string()))?;
 
         Ok(())
     }
 
-    async fn ack_batch(&self, destination: &str, group: &str, delivery_ids: &[&str]) -> Result<()> {
+    async fn reclaim(
+        &self,
+        destination: &str,
+        group: &str,
+        consumer: &str,
+        min_idle_ms: usize,
+        cursor: &str,
+        count: usize,
+    ) -> Result<(String, Vec<Delivery>)> {
         let mut conn = self.conn.clone();
-
-        let _: i64 = conn
-            .xack(destination, group, delivery_ids)
+        let reply: StreamAutoClaimReply = conn
+            .xautoclaim_options(
+                destination,
+                group,
+                consumer,
+                min_idle_ms,
+                cursor,
+                StreamAutoClaimOptions::default().count(count),
+            )
             .await
-            .map_err(|e| QueueError::Ack(e.to_string()))?;
+            .map_err(|e| QueueError::Consume(e.to_string()))?;
 
-        Ok(())
+        // reuse the existing decoder
+        let deliveries = decode_reply(StreamReadReply {
+            keys: vec![StreamKey {
+                key: destination.to_string(),
+                ids: reply.claimed,
+            }],
+        })?;
+        Ok((reply.next_stream_id, deliveries))
     }
 }

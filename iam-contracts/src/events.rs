@@ -46,7 +46,7 @@ impl PublishedEvent {
     ) -> Self {
         Self {
             schema_version: 1,
-            event_id: Uuid::new_v4(),
+            event_id: Uuid::now_v7(),
             tenant_id,
             topic_id,
             destinations,

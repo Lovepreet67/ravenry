@@ -3,7 +3,7 @@
 );
 -- Add up migration script here
 CREATE TABLE destinations(
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
     name VARCHAR(255) NOT NULL,
     description TEXT,
     kind destination_kind NOT NULL,
@@ -14,6 +14,10 @@ CREATE TABLE destinations(
     retry_delay_ms integer NOT NULL,
     max_attempts integer NOT NULL,
     headers JSONB NOT NULL DEFAULT '{}'::jsonb,
+    max_parallel_requests integer NOT NULL DEFAULT 100 CHECK (max_parallel_requests > 0),
+    cb_failure_threshold integer NOT NULL DEFAULT 20 CHECK (cb_failure_threshold >= 0),
+    cb_open_duration_ms integer NOT NULL DEFAULT 30000 CHECK (cb_open_duration_ms > 0),
+    cb_half_open_max_requests integer NOT NULL DEFAULT 1 CHECK (cb_half_open_max_requests > 0),
     created_by VARCHAR(255) NOT NULL,
     last_updated_by VARCHAR(255) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -28,7 +32,7 @@ FOR EACH ROW
 EXECUTE FUNCTION set_updated_at();
 
 CREATE TABLE topics (
-    id UUID PRIMARY KEY default uuid_generate_v4(),
+    id UUID PRIMARY KEY default uuidv7(),
     name varchar(255) NOT NULL,
     description TEXT,
     path varchar(511) NOT NULL,

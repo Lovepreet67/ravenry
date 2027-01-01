@@ -53,37 +53,4 @@ pub fn tenant_projection_keys(tenant_id: Uuid) -> String {
 pub const ACTIVE_TOPIC_STREAMS: &str = "v1:registry:active-topic-streams";
 pub const ACTIVE_DESTINATION_STREAMS: &str = "v1:registry:active-destination-streams";
 
-/// Redis hash containing the current state of a delivery.
-///
-/// Fields:
-/// - `status`
-/// - `attempts`
-/// - `attempt_id`
-/// - `lease_until`
-/// - `last_error`
-/// - `next_attempt_at`
-pub fn delivery_state(tenant_id: Uuid, destination_id: Uuid, delivery_id: Uuid) -> String {
-    return format!(
-        "{KEY_PREFIX}:tenant:{tenant_id}:dest:{destination_id}:delivery:{delivery_id}:state"
-    );
-}
-
-/// Redis string containing the serialized request needed for retries.
-pub fn delivery_request(tenant_id: Uuid, destination_id: Uuid, delivery_id: Uuid) -> String {
-    return format!(
-        "{KEY_PREFIX}:tenant:{tenant_id}:dest:{destination_id}:delivery:{delivery_id}:request"
-    );
-}
-
-/// Sorted set of scheduled retries for a destination.
-///
-/// Score: next attempt timestamp in milliseconds.
-/// Member: delivery_id.
-pub fn destination_retry(tenant_id: Uuid, destination_id: Uuid) -> String {
-    return format!("{KEY_PREFIX}:tenant:{tenant_id}:dest:{destination_id}:retry");
-}
-
-/// Prefix used by Lua scripts to construct per-delivery state keys.
-pub fn destination_delivery_state_prefix(tenant_id: Uuid, destination_id: Uuid) -> String {
-    return format!("{KEY_PREFIX}:tenant:{tenant_id}:dest:{destination_id}:delivery:");
-}
+pub const SYSTEM_TOPOLOGY: &str = "v1:system:topology";

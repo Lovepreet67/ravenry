@@ -13,7 +13,7 @@ tracing-subscriber = "0.3"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 thiserror = "1"
-uuid = { version = "1", features = ["v4", "v5", "serde"] }
+uuid = { version = "1", features = ["v5","v7", "serde"] }
 async-trait = "0.1.92"
 
 streamforge = { path = "../streamforge" } # your shared queue trait + Redis impl
@@ -36,3 +36,4 @@ chrono = "0.4.45"
 mimir = { path = "../mimir" }
 metrics = "0.24.6"
 rand = "0.10.4"
+futures = "0.3.34"

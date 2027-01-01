@@ -12,5 +12,9 @@ pub struct NewDestination {
     pub retry_delay_ms: u64,
     pub tenant_id: uuid::Uuid,
     pub headers: HashMap<String, String>,
+    pub max_parallel_requests: u64,
+    pub cb_failure_threshold: u64,
+    pub cb_open_duration_ms: u64,
+    pub cb_half_open_max_requests: u64,
     pub created_by: String,
 }
