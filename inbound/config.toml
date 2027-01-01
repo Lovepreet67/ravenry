@@ -1,3 +1,4 @@
+projection_cache_ttl = 300
 idempotency_key_ttl = 300
 [mimir]
 service_name = "inbound"

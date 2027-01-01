@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 
 use super::model::{InboxMessage, NewInboxMessage};
-use crate::error::Result;
+use crate::{core::inbox::model::FailureUpdate, error::Result};
 
 /// Inbox operations that do not need to share a transaction with business
 /// tables. The one that does, "mark processed", is
@@ -26,6 +26,9 @@ pub trait InboxStore: Send + Sync {
         limit: i64,
         lease: Duration,
     ) -> Result<Vec<InboxMessage>>;
+
+    /// Bulk update the failure cases in inbox
+    async fn apply_failures(&self, updates: &[FailureUpdate]) -> Result<u64>;
 
     /// Failure that counts against the retry budget.
     async fn schedule_retry(&self, id: i64, error: &str, available_at: DateTime<Utc>)

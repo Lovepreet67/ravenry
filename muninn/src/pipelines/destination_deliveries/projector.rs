@@ -100,11 +100,10 @@ async fn insert_deliveries(
             RETURNING delivery_id
         )
         SELECT i.delivery_id,
-               (ins.delivery_id IS NOT NULL) AS inserted,
+               (i.delivery_id IN (SELECT delivery_id FROM ins)) AS inserted,
                d.tenant_id,
                d.event_id
           FROM input i
-          LEFT JOIN ins ON ins.delivery_id = i.delivery_id
           LEFT JOIN deliveries d ON d.delivery_id = i.delivery_id
         "#,
     )

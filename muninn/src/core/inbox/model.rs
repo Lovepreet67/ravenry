@@ -97,3 +97,13 @@ pub struct InboxMessage {
     pub deferrals: i32,
     pub received_at: DateTime<Utc>,
 }
+
+#[derive(Debug, Clone)]
+pub struct FailureUpdate {
+    pub id: i64,
+    pub status: &'static str, // "pending" | "failed" | "quarantined"
+    pub attempts_inc: i32,
+    pub deferrals_inc: i32,
+    pub available_at: Option<DateTime<Utc>>, // None = leave unchanged
+    pub error: String,
+}
